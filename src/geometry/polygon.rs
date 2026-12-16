@@ -3,9 +3,9 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use super::{
-    Coord,
+    Coord, OffsetError,
     linestring::{LineStringRef, LineStringView},
-    offsets::{extend_ring_dedup_closing, rebase_offsets, validate_offsets},
+    offsets::{extend_ring_dedup_closing, rebase_offsets, validate_offsets, validate_view},
 };
 
 #[cfg(feature = "serde")]
@@ -27,10 +27,17 @@ pub type Polygon3<C = f64> = Polygon<[C; 3]>;
 pub type Polygon2<C = f64> = Polygon<[C; 2]>;
 
 /// Read-only borrowed view of a Polygon (may use absolute offsets into a parent buffer).
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy)]
 pub struct PolygonView<'a, T: Coord> {
     coords: &'a [T],
     ring_offsets: &'a [u32],
+}
+
+// Compare only the selected geometry, independent of its position in the parent.
+impl<T: Coord> PartialEq for PolygonView<'_, T> {
+    fn eq(&self, other: &Self) -> bool {
+        self.ring_lengths().eq(other.ring_lengths()) && self.coords() == other.coords()
+    }
 }
 
 #[cfg(feature = "serde")]
@@ -82,7 +89,7 @@ where
     use serde::ser::SerializeStruct;
 
     let mut s = serializer.serialize_struct("Polygon", 2)?;
-    s.serialize_field("coords", polygon.raw_coords())?;
+    s.serialize_field("coords", polygon.coords())?;
     s.serialize_field("topology", &OffsetLengths(polygon.ring_lengths()))?;
     s.end()
 }
@@ -97,7 +104,15 @@ pub type PolygonView3<'a, C = f64> = PolygonView<'a, [C; 3]>;
 /// holds whether `ring_offsets` are zero-based (owned `Polygon`) or absolute
 /// into a parent buffer (`PolygonView` from `MultiPolygon`).
 pub trait PolygonRef<T: Coord> {
-    fn coords(&self) -> &[T];
+    /// Replace the output with transformed coordinates, reusing its buffers.
+    fn transform_into<U: Coord>(&self, out: &mut Polygon<U>, f: impl FnMut(&T) -> U) {
+        out.clear();
+        out.coords.extend(self.coords().iter().map(f));
+        super::offsets::append_relative(&mut out.ring_offsets, self.ring_offsets());
+    }
+
+    /// Full parent buffer, indexed by absolute offsets. Use `coords()` for just this geometry.
+    fn coord_buffer(&self) -> &[T];
     fn ring_offsets(&self) -> &[u32];
 
     fn len(&self) -> usize {
@@ -107,10 +122,11 @@ pub trait PolygonRef<T: Coord> {
         self.len() == 0
     }
     /// Returns only this polygon's coordinates (sliced from the underlying buffer).
-    fn raw_coords(&self) -> &[T] {
+    /// Coordinate slice covered by the selected offsets.
+    fn coords(&self) -> &[T] {
         let r = self.ring_offsets();
         match (r.first(), r.last()) {
-            (Some(&s), Some(&e)) => &self.coords()[s as usize..e as usize],
+            (Some(&s), Some(&e)) => &self.coord_buffer()[s as usize..e as usize],
             _ => &[],
         }
     }
@@ -125,7 +141,7 @@ pub trait PolygonRef<T: Coord> {
             LineStringView::from_raw(&[])
         } else {
             let r = self.ring_offsets();
-            LineStringView::from_raw(&self.coords()[r[0] as usize..r[1] as usize])
+            LineStringView::from_raw(&self.coord_buffer()[r[0] as usize..r[1] as usize])
         }
     }
     fn interiors<'a>(&'a self) -> impl Iterator<Item = LineStringView<'a, T>> + 'a
@@ -133,7 +149,7 @@ pub trait PolygonRef<T: Coord> {
         T: 'a,
     {
         let r = self.ring_offsets();
-        let coords = self.coords();
+        let coords = self.coord_buffer();
         let len = self.len();
         (1..len).map(move |i| LineStringView::from_raw(&coords[r[i] as usize..r[i + 1] as usize]))
     }
@@ -142,7 +158,7 @@ pub trait PolygonRef<T: Coord> {
         T: 'a,
     {
         let r = self.ring_offsets();
-        let coords = self.coords();
+        let coords = self.coord_buffer();
         let len = self.len();
         (0..len).map(move |i| LineStringView::from_raw(&coords[r[i] as usize..r[i + 1] as usize]))
     }
@@ -152,7 +168,7 @@ pub trait PolygonRef<T: Coord> {
             return None;
         }
         Some(LineStringView::from_raw(
-            &self.coords()[r[index] as usize..r[index + 1] as usize],
+            &self.coord_buffer()[r[index] as usize..r[index + 1] as usize],
         ))
     }
     /// Earcut-compatible polygon-local hole start indices (in vertex units).
@@ -178,7 +194,7 @@ pub trait PolygonRef<T: Coord> {
 }
 
 impl<T: Coord> PolygonRef<T> for Polygon<T> {
-    fn coords(&self) -> &[T] {
+    fn coord_buffer(&self) -> &[T] {
         &self.coords
     }
     fn ring_offsets(&self) -> &[u32] {
@@ -187,7 +203,7 @@ impl<T: Coord> PolygonRef<T> for Polygon<T> {
 }
 
 impl<T: Coord> PolygonRef<T> for PolygonView<'_, T> {
-    fn coords(&self) -> &[T] {
+    fn coord_buffer(&self) -> &[T] {
         self.coords
     }
     fn ring_offsets(&self) -> &[u32] {
@@ -196,8 +212,8 @@ impl<T: Coord> PolygonRef<T> for PolygonView<'_, T> {
 }
 
 impl<T: Coord, R: PolygonRef<T> + ?Sized> PolygonRef<T> for &R {
-    fn coords(&self) -> &[T] {
-        (**self).coords()
+    fn coord_buffer(&self) -> &[T] {
+        (**self).coord_buffer()
     }
     fn ring_offsets(&self) -> &[u32] {
         (**self).ring_offsets()
@@ -205,7 +221,23 @@ impl<T: Coord, R: PolygonRef<T> + ?Sized> PolygonRef<T> for &R {
 }
 
 impl<'a, T: Coord> PolygonView<'a, T> {
-    pub const fn from_raw(coords: &'a [T], ring_offsets: &'a [u32]) -> Self {
+    /// Checks non-decreasing absolute offsets within the parent buffers.
+    /// Equal adjacent offsets represent empty parts. No data is copied.
+    pub fn try_from_raw(coords: &'a [T], ring_offsets: &'a [u32]) -> Result<Self, OffsetError> {
+        validate_view(coords.len(), ring_offsets, "ring_offsets")?;
+        Ok(Self::from_raw_unchecked(coords, ring_offsets))
+    }
+
+    /// Borrow a view with absolute offsets into the parent buffers.
+    ///
+    /// # Panics
+    /// Panics on invalid offsets. Use [`Self::try_from_raw`] for untrusted input.
+    pub fn from_raw(coords: &'a [T], ring_offsets: &'a [u32]) -> Self {
+        Self::try_from_raw(coords, ring_offsets).unwrap_or_else(|e| panic!("{e}"))
+    }
+
+    /// Borrows raw buffers without checking their offsets.
+    pub const fn from_raw_unchecked(coords: &'a [T], ring_offsets: &'a [u32]) -> Self {
         Self {
             coords,
             ring_offsets,
@@ -236,11 +268,14 @@ impl<T: Coord> Polygon<T> {
     }
 
     pub fn from_raw(coords: Vec<T>, ring_offsets: Vec<u32>) -> Self {
-        validate_offsets(coords.len(), &ring_offsets, "ring_offsets");
-        Self {
-            coords,
-            ring_offsets,
-        }
+        Self::try_from_raw(coords, ring_offsets).unwrap_or_else(|e| panic!("{e}"))
+    }
+
+    /// Takes ownership of the buffers after checking that offsets start at zero,
+    /// never decrease and cover the entire corresponding buffer.
+    pub fn try_from_raw(coords: Vec<T>, ring_offsets: Vec<u32>) -> Result<Self, OffsetError> {
+        validate_offsets(coords.len(), &ring_offsets, "ring_offsets")?;
+        Ok(Self::from_raw_unchecked(coords, ring_offsets))
     }
 
     pub fn from_raw_unchecked(coords: Vec<T>, ring_offsets: Vec<u32>) -> Self {
@@ -258,7 +293,8 @@ impl<T: Coord> Polygon<T> {
     }
 
     /// Adds an exterior or interior ring to the polygon.
-    pub fn add_ring<I: IntoIterator<Item = T>>(&mut self, iter: I) {
+    /// Panics if the coordinate offset would exceed `u32::MAX`.
+    pub fn push_ring<I: IntoIterator<Item = T>>(&mut self, iter: I) {
         extend_ring_dedup_closing(&mut self.coords, &mut self.ring_offsets, iter);
     }
 
@@ -270,8 +306,13 @@ impl<T: Coord> Polygon<T> {
         }
     }
 
+    /// Replace the output with transformed coordinates, reusing its buffers.
+    pub fn transform_into<U: Coord>(&self, out: &mut Polygon<U>, f: impl FnMut(&T) -> U) {
+        PolygonRef::transform_into(self, out, f);
+    }
+
     /// Applies the given transformation to all coordinates in the Polygon.
-    pub fn transform_inplace(&mut self, mut f: impl FnMut(&T) -> T) {
+    pub fn transform_in_place(&mut self, mut f: impl FnMut(&T) -> T) {
         self.coords.iter_mut().for_each(|c| {
             *c = f(c);
         });
@@ -353,15 +394,15 @@ mod tests {
         let mut polygon = Polygon2::new();
         assert_eq!(polygon.exterior().len(), 0);
         assert_eq!(polygon.interiors().count(), 0);
-        polygon.add_ring([[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]);
+        polygon.push_ring([[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]);
         assert_eq!(polygon.exterior().len(), 3);
         assert_eq!(polygon.interiors().count(), 0);
-        polygon.add_ring([[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]);
+        polygon.push_ring([[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]);
         assert_eq!(polygon.exterior().len(), 3);
         assert_eq!(polygon.interiors().count(), 1);
 
         let mut polygon = Polygon2::new();
-        polygon.add_ring([[0.0, 0.0], [1.0, 0.0], [0.0, 1.0], [0.0, 0.0]]);
+        polygon.push_ring([[0.0, 0.0], [1.0, 0.0], [0.0, 1.0], [0.0, 0.0]]);
         assert_eq!(polygon.exterior().len(), 3);
         assert_eq!(polygon.interiors().count(), 0);
     }
@@ -370,20 +411,20 @@ mod tests {
     fn test_transform() {
         {
             let mut poly: Polygon2 = Polygon2::new();
-            poly.add_ring([[0., 0.], [5., 0.], [5., 5.], [0., 5.]]);
+            poly.push_ring([[0., 0.], [5., 0.], [5., 5.], [0., 5.]]);
             let new_poly = poly.transform(|[x, y]| [x + 2., y + 1.]);
             assert_eq!(
-                new_poly.exterior().raw_coords(),
+                new_poly.exterior().coords(),
                 [[2., 1.], [7., 1.], [7., 6.], [2., 6.]]
             );
         }
 
         {
             let mut poly = Polygon2::new();
-            poly.add_ring([[0., 0.], [5., 0.], [5., 5.], [0., 5.]]);
-            poly.transform_inplace(|[x, y]| [x + 2., y + 1.]);
+            poly.push_ring([[0., 0.], [5., 0.], [5., 5.], [0., 5.]]);
+            poly.transform_in_place(|[x, y]| [x + 2., y + 1.]);
             assert_eq!(
-                poly.exterior().raw_coords(),
+                poly.exterior().coords(),
                 [[2., 1.], [7., 1.], [7., 6.], [2., 6.]]
             );
         }
@@ -438,16 +479,16 @@ mod tests {
     fn test_area() {
         let mut polygon = Polygon2::new();
         assert_eq!(polygon.area(), 0.0);
-        polygon.add_ring([[0.0, 0.0], [3.0, 0.0], [3.0, 3.0], [0.0, 3.0]]);
+        polygon.push_ring([[0.0, 0.0], [3.0, 0.0], [3.0, 3.0], [0.0, 3.0]]);
         assert_eq!(polygon.area(), 9.0);
-        polygon.add_ring([[1.0, 1.0], [1.0, 2.0], [2.0, 2.0], [2.0, 1.0]]);
+        polygon.push_ring([[1.0, 1.0], [1.0, 2.0], [2.0, 2.0], [2.0, 1.0]]);
         assert_eq!(polygon.area(), 8.0);
 
         // winding order should not matter
         let mut polygon = Polygon2::new();
-        polygon.add_ring([[0.0, 0.0], [0.0, 3.0], [3.0, 3.0], [3.0, 0.0]]);
+        polygon.push_ring([[0.0, 0.0], [0.0, 3.0], [3.0, 3.0], [3.0, 0.0]]);
         assert_eq!(polygon.area(), 9.0);
-        polygon.add_ring([[1.0, 1.0], [2.0, 1.0], [2.0, 2.0], [1.0, 2.0]]);
+        polygon.push_ring([[1.0, 1.0], [2.0, 1.0], [2.0, 2.0], [1.0, 2.0]]);
         assert_eq!(polygon.area(), 8.0);
     }
 }

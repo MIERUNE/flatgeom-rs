@@ -3,29 +3,69 @@
 
 use alloc::vec::Vec;
 
-/// Validates that `offsets` is a well-formed CSR-style sentinel array for a
-/// values buffer of length `values_len`:
-/// non-empty, starts with 0, monotonically non-decreasing, and ends at
-/// exactly `values_len`. `name` is used in panic messages for context.
-pub(super) fn validate_offsets(values_len: usize, offsets: &[u32], name: &str) {
-    if offsets.is_empty() {
-        panic!("{name} must contain at least the 0 sentinel");
+/// Invalid boundaries in a raw coordinate or geometry buffer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OffsetError {
+    array: &'static str,
+    reason: &'static str,
+}
+
+impl OffsetError {
+    /// Name of the invalid offset array.
+    pub fn array(&self) -> &'static str {
+        self.array
     }
-    if offsets[0] != 0 {
-        panic!("{name} must start with 0");
+
+    pub(super) fn new(array: &'static str, reason: &'static str) -> Self {
+        Self { array, reason }
     }
-    if offsets.last().copied() != Some(values_len as u32) {
-        panic!("{name} must end with values length");
+}
+
+impl core::fmt::Display for OffsetError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write!(f, "{} {}", self.array, self.reason)
+    }
+}
+
+impl core::error::Error for OffsetError {}
+
+// A view may select a range inside a larger buffer using absolute offsets.
+pub(super) fn validate_view(
+    values_len: usize,
+    offsets: &[u32],
+    name: &'static str,
+) -> Result<(), OffsetError> {
+    let Some(&last) = offsets.last() else {
+        return Err(OffsetError::new(name, "must contain at least one offset"));
+    };
+    if last as usize > values_len {
+        return Err(OffsetError::new(name, "exceeds the buffer length"));
     }
     if offsets.windows(2).any(|a| a[0] > a[1]) {
-        panic!("{name} must be monotonically increasing");
+        return Err(OffsetError::new(name, "must be non-decreasing"));
     }
+    Ok(())
+}
+
+pub(super) fn validate_offsets(
+    values_len: usize,
+    offsets: &[u32],
+    name: &'static str,
+) -> Result<(), OffsetError> {
+    validate_view(values_len, offsets, name)?;
+    if offsets[0] != 0 {
+        return Err(OffsetError::new(name, "must start with 0"));
+    }
+    if offsets.last().copied().map(|n| n as usize) != Some(values_len) {
+        return Err(OffsetError::new(name, "must end with values length"));
+    }
+    Ok(())
 }
 
 /// Extends `coords` with the contents of `iter`, drops the trailing point if
 /// it duplicates the first point of the just-added ring, and pushes the new
-/// end offset onto `offsets`. Used by `Polygon::add_ring` and
-/// `MultiPolygon::add_ring`.
+/// end offset onto `offsets`. Used by `Polygon::push_ring` and
+/// `MultiPolygon::push_ring`.
 pub(super) fn extend_ring_dedup_closing<T, I>(coords: &mut Vec<T>, offsets: &mut Vec<u32>, iter: I)
 where
     T: PartialEq,
@@ -37,7 +77,15 @@ where
     if tail > head + 2 && coords[head..head + 1] == coords[tail - 1..] {
         coords.truncate(tail - 1);
     }
-    offsets.push(coords.len() as u32);
+    finish_part(coords, offsets, head);
+}
+
+pub(super) fn finish_part<T>(coords: &mut Vec<T>, offsets: &mut Vec<u32>, head: usize) {
+    let Ok(end) = u32::try_from(coords.len()) else {
+        coords.truncate(head);
+        panic!("coordinate offset exceeds u32");
+    };
+    offsets.push(end);
 }
 
 /// Materializes a self-contained `(coords, offsets)` pair from a view's
@@ -102,4 +150,11 @@ pub(super) fn offsets_from_lengths<E: serde::de::Error>(
         )));
     }
     Ok(offsets)
+}
+
+// The cleared destination already contains its leading zero.
+pub(super) fn append_relative(out: &mut Vec<u32>, offsets: &[u32]) {
+    if let Some((&base, ends)) = offsets.split_first() {
+        out.extend(ends.iter().map(|end| end - base));
+    }
 }

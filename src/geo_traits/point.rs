@@ -1,5 +1,3 @@
-use geo_traits::PointTrait;
-
 use crate::geo_traits::{CoordRef, geom_trait_body};
 use crate::{CoordNum, Point, PointRef, PointView};
 
@@ -10,7 +8,7 @@ macro_rules! point_trait_body {
         where
             Self: 'a;
         fn coord(&self) -> Option<Self::CoordType<'_>> {
-            Some(CoordRef(self.raw_coord()))
+            Some(CoordRef(PointRef::coord(self)))
         }
     };
 }
@@ -19,7 +17,7 @@ impl<T: CoordNum, const N: usize> geo_traits::GeometryTrait for Point<[T; N]> {
     geom_trait_body!(Point, Point = Point<[T; N]>, dim = N);
 }
 
-impl<T: CoordNum, const N: usize> PointTrait for Point<[T; N]> {
+impl<T: CoordNum, const N: usize> geo_traits::PointTrait for Point<[T; N]> {
     point_trait_body!();
 }
 
@@ -27,7 +25,7 @@ impl<'g, T: CoordNum + 'g, const N: usize> geo_traits::GeometryTrait for &'g Poi
     geom_trait_body!(Point, Point = Point<[T; N]>, dim = N);
 }
 
-impl<'g, T: CoordNum + 'g, const N: usize> PointTrait for &'g Point<[T; N]> {
+impl<'g, T: CoordNum + 'g, const N: usize> geo_traits::PointTrait for &'g Point<[T; N]> {
     point_trait_body!();
 }
 
@@ -35,14 +33,14 @@ impl<'v, T: CoordNum, const N: usize> geo_traits::GeometryTrait for PointView<'v
     geom_trait_body!(Point, Point = PointView<'v, [T; N]>, dim = N);
 }
 
-impl<'v, T: CoordNum, const N: usize> PointTrait for PointView<'v, [T; N]> {
+impl<'v, T: CoordNum, const N: usize> geo_traits::PointTrait for PointView<'v, [T; N]> {
     point_trait_body!();
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use geo_traits::{CoordTrait, Dimensions, GeometryTrait};
+    use geo_traits::{CoordTrait, Dimensions, GeometryTrait, PointTrait};
 
     #[test]
     fn point_via_trait() {

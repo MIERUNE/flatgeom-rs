@@ -150,7 +150,7 @@ mod tests {
     #[test]
     fn geometry_enum_dispatch() {
         let mut p: Polygon<[f64; 2]> = Polygon::new();
-        p.add_ring([[0.0, 0.0], [1.0, 0.0], [1.0, 1.0]]);
+        p.push_ring([[0.0, 0.0], [1.0, 0.0], [1.0, 1.0]]);
         let g: Geometry<[f64; 2]> = Geometry::Polygon(p);
         match g.as_type() {
             GeometryType::Polygon(_) => {}
@@ -161,7 +161,7 @@ mod tests {
     #[test]
     fn geometry_collection_dispatch() {
         let mut p: Polygon<[f64; 2]> = Polygon::new();
-        p.add_ring([[0.0, 0.0], [1.0, 0.0], [1.0, 1.0]]);
+        p.push_ring([[0.0, 0.0], [1.0, 0.0], [1.0, 1.0]]);
         let gc: GeometryCollection<[f64; 2]> =
             GeometryCollection::from_vec(vec![Geometry::Polygon(p)]);
         let g: Geometry<[f64; 2]> = Geometry::GeometryCollection(gc);
@@ -182,7 +182,7 @@ mod tests {
     #[test]
     fn geometry_collection_ref_dispatch() {
         let mut p: Polygon<[f64; 2]> = Polygon::new();
-        p.add_ring([[0.0, 0.0], [1.0, 0.0], [1.0, 1.0]]);
+        p.push_ring([[0.0, 0.0], [1.0, 0.0], [1.0, 1.0]]);
         let gc: GeometryCollection<[f64; 2]> =
             GeometryCollection::from_vec(vec![Geometry::Polygon(p)]);
         let gc_ref = &gc;

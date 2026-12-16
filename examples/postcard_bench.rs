@@ -52,7 +52,7 @@ where
     P: PolygonRef<[i16; 2]>,
     S: serde::Serializer,
 {
-    let raw = p.raw_coords();
+    let raw = p.coords();
     let ring_offsets = p.ring_offsets();
     let nc = raw.len() as u32;
     let nr = ring_offsets.len().saturating_sub(1) as u32;
@@ -158,7 +158,7 @@ struct MpZigsSer<'a> {
 impl Serialize for MpZigsSer<'_> {
     fn serialize<S: serde::Serializer>(&self, ser: S) -> Result<S::Ok, S::Error> {
         let mp = self.mp;
-        let raw = mp.raw_coords();
+        let raw = mp.coords();
         let ring_offsets = mp.ring_offsets();
         let total_rings = ring_offsets.len().saturating_sub(1);
 
@@ -522,7 +522,7 @@ fn to_i16(
     flatgeom::MultiPolygon<[i16; 2]>,
     geo_types::MultiPolygon<i16>,
 ) {
-    let coords = flat.raw_coords();
+    let coords = flat.coords();
     let mut x_min = f64::INFINITY;
     let mut y_min = f64::INFINITY;
     let mut x_max = f64::NEG_INFINITY;

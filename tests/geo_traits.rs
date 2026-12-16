@@ -26,8 +26,8 @@ fn linestring_to_geo() {
 #[test]
 fn polygon_with_hole_to_geo() {
     let mut p: Polygon<[f64; 2]> = Polygon::new();
-    p.add_ring([[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0]]);
-    p.add_ring([[2.0, 2.0], [4.0, 2.0], [4.0, 4.0], [2.0, 4.0]]);
+    p.push_ring([[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0]]);
+    p.push_ring([[2.0, 2.0], [4.0, 2.0], [4.0, 4.0], [2.0, 4.0]]);
     let gt: geo_types::Polygon<f64> = p.to_polygon();
     assert_eq!(gt.exterior().0.len(), 5); // closed
     assert_eq!(gt.interiors().len(), 1);
@@ -37,8 +37,8 @@ fn polygon_with_hole_to_geo() {
 #[test]
 fn multipolygon_to_geo() {
     let mut mp: MultiPolygon<[f64; 2]> = MultiPolygon::new();
-    mp.add_exterior([[0.0, 0.0], [1.0, 0.0], [1.0, 1.0]]);
-    mp.add_exterior([[10.0, 10.0], [11.0, 10.0], [11.0, 11.0]]);
+    mp.push_exterior([[0.0, 0.0], [1.0, 0.0], [1.0, 1.0]]);
+    mp.push_exterior([[10.0, 10.0], [11.0, 10.0], [11.0, 11.0]]);
     let gt: geo_types::MultiPolygon<f64> = mp.to_multi_polygon();
     assert_eq!(gt.0.len(), 2);
 }
@@ -47,7 +47,7 @@ fn multipolygon_to_geo() {
 fn integer_coords_to_geo() {
     // i32 coords still satisfy the tightened CoordNum bounds.
     let mut p: Polygon<[i32; 2]> = Polygon::new();
-    p.add_ring([[0, 0], [10, 0], [10, 10], [0, 10]]);
+    p.push_ring([[0, 0], [10, 0], [10, 10], [0, 10]]);
     let gt: geo_types::Polygon<i32> = p.to_polygon();
     assert_eq!(gt.exterior().0.len(), 5);
 }

@@ -13,7 +13,7 @@ macro_rules! multi_polygon_trait_body {
             self.len()
         }
         unsafe fn polygon_unchecked(&self, i: usize) -> Self::InnerPolygonType<'_> {
-            self.get(i)
+            self.get(i).expect("polygon index out of bounds")
         }
     };
 }
@@ -52,10 +52,10 @@ mod tests {
     fn multipolygon_via_trait() {
         let mut mp: MultiPolygon<[f64; 2]> = MultiPolygon::new();
         let mut p = Polygon::new();
-        p.add_ring([[0.0, 0.0], [4.0, 0.0], [4.0, 4.0], [0.0, 4.0]]);
+        p.push_ring([[0.0, 0.0], [4.0, 0.0], [4.0, 4.0], [0.0, 4.0]]);
         mp.push(&p);
         let mut p2 = Polygon::new();
-        p2.add_ring([[10.0, 10.0], [11.0, 10.0], [11.0, 11.0], [10.0, 11.0]]);
+        p2.push_ring([[10.0, 10.0], [11.0, 10.0], [11.0, 11.0], [10.0, 11.0]]);
         mp.push(&p2);
 
         assert_eq!(MultiPolygonTrait::num_polygons(&mp), 2);
@@ -68,10 +68,10 @@ mod tests {
     fn multipolygon_ref_via_trait() {
         let mut mp: MultiPolygon<[f64; 2]> = MultiPolygon::new();
         let mut p = Polygon::new();
-        p.add_ring([[0.0, 0.0], [4.0, 0.0], [4.0, 4.0], [0.0, 4.0]]);
+        p.push_ring([[0.0, 0.0], [4.0, 0.0], [4.0, 4.0], [0.0, 4.0]]);
         mp.push(&p);
         let mut p2 = Polygon::new();
-        p2.add_ring([[10.0, 10.0], [11.0, 10.0], [11.0, 11.0], [10.0, 11.0]]);
+        p2.push_ring([[10.0, 10.0], [11.0, 10.0], [11.0, 11.0], [10.0, 11.0]]);
         mp.push(&p2);
 
         let mp_ref = &mp;

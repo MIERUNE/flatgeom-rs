@@ -39,25 +39,31 @@ pub type LineStringView3<'a, C = f64> = LineStringView<'a, [C; 3]>;
 
 /// Read-only abstraction over [`LineString`] and [`LineStringView`].
 pub trait LineStringRef<T: Coord> {
-    fn raw_coords(&self) -> &[T];
+    /// Replace the output with transformed coordinates, reusing its buffers.
+    fn transform_into<U: Coord>(&self, out: &mut LineString<U>, f: impl FnMut(&T) -> U) {
+        out.clear();
+        out.coords.extend(self.coords().iter().map(f));
+    }
+
+    fn coords(&self) -> &[T];
 
     fn len(&self) -> usize {
-        self.raw_coords().len()
+        self.coords().len()
     }
     fn is_empty(&self) -> bool {
-        self.raw_coords().is_empty()
+        self.coords().is_empty()
     }
     fn iter<'a>(&'a self) -> impl Iterator<Item = T> + 'a
     where
         T: 'a,
     {
-        self.raw_coords().iter().cloned()
+        self.coords().iter().cloned()
     }
     fn iter_closed<'a>(&'a self) -> impl Iterator<Item = T> + 'a
     where
         T: 'a,
     {
-        let s = self.raw_coords();
+        let s = self.coords();
         s.iter().cloned().chain(s.first().cloned())
     }
     /// Returns true if this ring is counter-clockwise.
@@ -86,18 +92,24 @@ pub trait LineStringRef<T: Coord> {
     where
         T: Coord2d,
     {
-        signed_ring_area(self.raw_coords())
+        signed_ring_area(self.coords())
     }
 }
 
 impl<T: Coord> LineStringRef<T> for LineString<T> {
-    fn raw_coords(&self) -> &[T] {
+    fn coords(&self) -> &[T] {
+        &self.coords
+    }
+}
+
+impl<T: Coord> LineStringRef<T> for &LineString<T> {
+    fn coords(&self) -> &[T] {
         &self.coords
     }
 }
 
 impl<T: Coord> LineStringRef<T> for LineStringView<'_, T> {
-    fn raw_coords(&self) -> &[T] {
+    fn coords(&self) -> &[T] {
         self.coords
     }
 }
@@ -157,20 +169,25 @@ impl<T: Coord> LineString<T> {
         }
     }
 
+    /// Replace the output with transformed coordinates, reusing its buffers.
+    pub fn transform_into<U: Coord>(&self, out: &mut LineString<U>, f: impl FnMut(&T) -> U) {
+        LineStringRef::transform_into(self, out, f);
+    }
+
     /// Applies the given transformation to all coordinates in the LineString.
-    pub fn transform_inplace(&mut self, mut f: impl FnMut(&T) -> T) {
+    pub fn transform_in_place(&mut self, mut f: impl FnMut(&T) -> T) {
         self.coords.iter_mut().for_each(|c| {
             *c = f(c);
         });
     }
 
     /// Reverses the coordinates in the LineString.
-    pub fn reverse_inplace(&mut self) {
+    pub fn reverse(&mut self) {
         self.coords.reverse();
     }
 
     /// Reverses the winding order of the coordinates in the ring, preserving the first coordinate.
-    pub fn reverse_ring_inplace(&mut self) {
+    pub fn reverse_ring(&mut self) {
         let len = self.coords.len();
         if len > 1 {
             for i in 1..len.div_ceil(2) {
@@ -308,16 +325,13 @@ mod tests {
         {
             let line = LineString2::from_raw(vec![[0., 0.], [5., 0.], [5., 5.], [0., 5.]]);
             let new_line = line.transform(|[x, y]| [x + 2., y + 1.]);
-            assert_eq!(
-                new_line.raw_coords(),
-                [[2., 1.], [7., 1.], [7., 6.], [2., 6.]]
-            );
+            assert_eq!(new_line.coords(), [[2., 1.], [7., 1.], [7., 6.], [2., 6.]]);
         }
 
         {
             let mut line = LineString2::from_raw([[0., 0.], [5., 0.], [5., 5.], [0., 5.]].to_vec());
-            line.transform_inplace(|[x, y]| [x + 2., y + 1.]);
-            assert_eq!(line.raw_coords(), [[2., 1.], [7., 1.], [7., 6.], [2., 6.]]);
+            line.transform_in_place(|[x, y]| [x + 2., y + 1.]);
+            assert_eq!(line.coords(), [[2., 1.], [7., 1.], [7., 6.], [2., 6.]]);
         }
     }
 
@@ -346,9 +360,9 @@ mod tests {
             [1.0, 3.0],
             [0.0, 3.0],
         ]);
-        line.reverse_inplace();
+        line.reverse();
         assert_eq!(
-            line.raw_coords(),
+            line.coords(),
             vec![
                 [0.0, 3.0],
                 [1.0, 3.0],
@@ -366,9 +380,9 @@ mod tests {
             [6.0, 3.0],
             [3.0, 3.0],
         ]);
-        line.reverse_inplace();
+        line.reverse();
         assert_eq!(
-            line.raw_coords(),
+            line.coords(),
             vec![[3.0, 3.0], [6.0, 3.0], [6.0, 0.0], [3.0, 0.0], [0.0, 0.0]]
         );
     }
@@ -383,9 +397,9 @@ mod tests {
             [1.0, 3.0],
             [0.0, 3.0],
         ]);
-        line.reverse_ring_inplace();
+        line.reverse_ring();
         assert_eq!(
-            line.raw_coords(),
+            line.coords(),
             vec![
                 [0.0, 0.0],
                 [0.0, 3.0],
@@ -403,9 +417,9 @@ mod tests {
             [6.0, 3.0],
             [3.0, 3.0],
         ]);
-        line.reverse_ring_inplace();
+        line.reverse_ring();
         assert_eq!(
-            line.raw_coords(),
+            line.coords(),
             vec![[0.0, 0.0], [3.0, 3.0], [6.0, 3.0], [6.0, 0.0], [3.0, 0.0]]
         );
     }

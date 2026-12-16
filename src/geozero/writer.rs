@@ -68,13 +68,13 @@ impl<const D: usize> FlatgeomWriter<D> {
                 }
                 Geometry::MultiPoint(mp) => mp.extend(iter),
                 Geometry::LineString(ls) => ls.extend(iter),
-                Geometry::MultiLineString(mls) => mls.add_linestring(iter),
-                Geometry::Polygon(poly) => poly.add_ring(iter),
+                Geometry::MultiLineString(mls) => mls.push_line_string(iter),
+                Geometry::Polygon(poly) => poly.push_ring(iter),
                 Geometry::MultiPolygon(mpoly) => {
                     if idx == 0 {
-                        mpoly.add_exterior(iter);
+                        mpoly.push_exterior(iter);
                     } else {
-                        mpoly.add_interior(iter);
+                        mpoly.push_interior(iter);
                     }
                 }
                 _ => {}

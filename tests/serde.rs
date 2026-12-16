@@ -37,20 +37,20 @@ mod tests {
         let point: Point2<i32> =
             serde_json::from_str(&serde_json::to_string(&PointView::from_raw(&coord)).unwrap())
                 .unwrap();
-        assert_eq!(point.raw_coord(), &[1, 2]);
+        assert_eq!(point.coord(), &[1, 2]);
 
         let coords = [[1_i32, 2], [3, 4]];
         let line: LineString2<i32> = serde_json::from_str(
             &serde_json::to_string(&LineStringView::from_raw(&coords)).unwrap(),
         )
         .unwrap();
-        assert_eq!(line.raw_coords(), &coords);
+        assert_eq!(line.coords(), &coords);
 
         let multipoint: MultiPoint2<i32> = serde_json::from_str(
             &serde_json::to_string(&MultiPointView::from_raw(&coords)).unwrap(),
         )
         .unwrap();
-        assert_eq!(multipoint.raw_coords(), &coords);
+        assert_eq!(multipoint.coords(), &coords);
     }
 
     #[test]
@@ -76,7 +76,7 @@ mod tests {
         assert!(value.get("ring_offsets").is_none());
 
         let polygon: Polygon2<i32> = serde_json::from_value(value).unwrap();
-        assert_eq!(polygon.raw_coords(), &coords[2..10]);
+        assert_eq!(polygon.coords(), &coords[2..10]);
         assert_eq!(polygon.ring_offsets(), &[0, 4, 8]);
     }
 
@@ -91,7 +91,7 @@ mod tests {
         assert!(value.get("line_offsets").is_none());
 
         let multiline: MultiLineString2<i32> = serde_json::from_value(value).unwrap();
-        assert_eq!(multiline.raw_coords(), &coords[1..5]);
+        assert_eq!(multiline.coords(), &coords[1..5]);
         assert_eq!(multiline.line_offsets(), &[0, 2, 4]);
     }
 
@@ -99,16 +99,16 @@ mod tests {
     fn multipolygon_view_serializes_with_single_topology_vector() {
         let mut mp = MultiPolygon2::<i32>::new();
         let mut first = Polygon2::new();
-        first.add_ring([[0, 0], [1, 0], [1, 1], [0, 1]]);
+        first.push_ring([[0, 0], [1, 0], [1, 1], [0, 1]]);
         mp.push(&first);
 
         let mut second = Polygon2::new();
-        second.add_ring([[10, 10], [12, 10], [12, 12], [10, 12]]);
-        second.add_ring([[11, 11], [11, 12], [12, 12], [12, 11]]);
+        second.push_ring([[10, 10], [12, 10], [12, 12], [10, 12]]);
+        second.push_ring([[11, 11], [11, 12], [12, 12], [12, 11]]);
         mp.push(&second);
 
         let view = MultiPolygonView::from_raw(
-            mp.raw_coords(),
+            mp.coords(),
             mp.ring_offsets(),
             &mp.polygon_offsets()[1..=2],
         );

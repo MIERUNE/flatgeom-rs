@@ -26,7 +26,7 @@ macro_rules! polygon_trait_body {
             let r = self.ring_offsets();
             let s = r[i + 1] as usize;
             let e = r[i + 2] as usize;
-            LineStringView::from_raw(unsafe { self.raw_coords().get_unchecked(s..e) })
+            LineStringView::from_raw(&self.coord_buffer()[s..e])
         }
     };
 }
@@ -63,8 +63,8 @@ mod tests {
     #[test]
     fn polygon_via_trait() {
         let mut p: Polygon<[f64; 2]> = Polygon::new();
-        p.add_ring([[0.0, 0.0], [4.0, 0.0], [4.0, 4.0], [0.0, 4.0]]);
-        p.add_ring([[1.0, 1.0], [2.0, 1.0], [2.0, 2.0], [1.0, 2.0]]);
+        p.push_ring([[0.0, 0.0], [4.0, 0.0], [4.0, 4.0], [0.0, 4.0]]);
+        p.push_ring([[1.0, 1.0], [2.0, 1.0], [2.0, 2.0], [1.0, 2.0]]);
 
         let ext = PolygonTrait::exterior(&p).unwrap();
         assert_eq!(LineStringTrait::num_coords(&ext), 4);
@@ -76,8 +76,8 @@ mod tests {
     #[test]
     fn polygon_ref_via_trait() {
         let mut p: Polygon<[f64; 2]> = Polygon::new();
-        p.add_ring([[0.0, 0.0], [4.0, 0.0], [4.0, 4.0], [0.0, 4.0]]);
-        p.add_ring([[1.0, 1.0], [2.0, 1.0], [2.0, 2.0], [1.0, 2.0]]);
+        p.push_ring([[0.0, 0.0], [4.0, 0.0], [4.0, 4.0], [0.0, 4.0]]);
+        p.push_ring([[1.0, 1.0], [2.0, 1.0], [2.0, 2.0], [1.0, 2.0]]);
 
         let p_ref = &p;
         let ext = PolygonTrait::exterior(&p_ref).unwrap();

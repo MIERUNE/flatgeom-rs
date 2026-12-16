@@ -4,8 +4,8 @@
 use flatgeom::{
     Geometry2, Geometry3, GeometryCollectionRef, LineString2, LineString3, LineStringRef,
     MultiLineString2, MultiLineString3, MultiLineStringRef, MultiPoint2, MultiPoint3,
-    geozero::ToFlatgeom, MultiPointRef, MultiPolygon2, MultiPolygon3, MultiPolygonRef, Point2,
-    PointRef, Polygon2, Polygon3, PolygonRef,
+    MultiPointRef, MultiPolygon2, MultiPolygon3, MultiPolygonRef, Point2, PointRef, Polygon2,
+    Polygon3, PolygonRef, geozero::ToFlatgeom,
 };
 
 use geozero::ToGeo;
@@ -15,20 +15,20 @@ fn multipolygon() {
     let mut mpoly = MultiPolygon2::new();
     // 1st polygon
     let mut poly1 = Polygon2::new();
-    poly1.add_ring([[0., 0.], [5., 0.], [5., 5.], [0., 5.]]); // exterior
-    poly1.add_ring([[1., 1.], [2., 1.], [2., 2.], [1., 2.]]); // interior
-    poly1.add_ring([[3., 3.], [4., 3.], [4., 4.], [3., 4.]]); // interior
+    poly1.push_ring([[0., 0.], [5., 0.], [5., 5.], [0., 5.]]); // exterior
+    poly1.push_ring([[1., 1.], [2., 1.], [2., 2.], [1., 2.]]); // interior
+    poly1.push_ring([[3., 3.], [4., 3.], [4., 4.], [3., 4.]]); // interior
     mpoly.push(&poly1);
 
     // 2nd polygon
     let mut poly2 = Polygon2::new();
-    poly2.add_ring([[4., 0.], [7., 0.], [7., 3.], [4., 3.]]); // exterior
-    poly2.add_ring([[5., 1.], [6., 1.], [6., 2.], [5., 2.]]); // interior
+    poly2.push_ring([[4., 0.], [7., 0.], [7., 3.], [4., 3.]]); // exterior
+    poly2.push_ring([[5., 1.], [6., 1.], [6., 2.], [5., 2.]]); // interior
     mpoly.push(&poly2);
 
     // 3rd polygon
     let mut poly3 = Polygon2::new();
-    poly3.add_ring([[4., 0.], [7., 0.], [7., 3.], [4., 3.]]); // exterior
+    poly3.push_ring([[4., 0.], [7., 0.], [7., 3.], [4., 3.]]); // exterior
     mpoly.push(&poly3);
 
     // Conversion
@@ -61,20 +61,20 @@ fn multipolygon3d() {
     let mut mpoly = MultiPolygon3::new();
     // 1st polygon
     let mut poly1 = Polygon3::new();
-    poly1.add_ring([[0., 0., 0.], [5., 0., 0.], [5., 5., 0.], [0., 5., 0.]]); // exterior
-    poly1.add_ring([[1., 1., 0.], [2., 1., 0.], [2., 2., 0.], [1., 2., 0.]]); // interior
-    poly1.add_ring([[3., 3., 0.], [4., 3., 0.], [4., 4., 0.], [3., 4., 0.]]); // interior
+    poly1.push_ring([[0., 0., 0.], [5., 0., 0.], [5., 5., 0.], [0., 5., 0.]]); // exterior
+    poly1.push_ring([[1., 1., 0.], [2., 1., 0.], [2., 2., 0.], [1., 2., 0.]]); // interior
+    poly1.push_ring([[3., 3., 0.], [4., 3., 0.], [4., 4., 0.], [3., 4., 0.]]); // interior
     mpoly.push(&poly1);
 
     // 2nd polygon
     let mut poly2 = Polygon3::new();
-    poly2.add_ring([[4., 0., 0.], [7., 0., 0.], [7., 3., 0.], [4., 3., 0.]]); // exterior
-    poly2.add_ring([[5., 1., 0.], [6., 1., 0.], [6., 2., 0.], [5., 2., 0.]]); // interior
+    poly2.push_ring([[4., 0., 0.], [7., 0., 0.], [7., 3., 0.], [4., 3., 0.]]); // exterior
+    poly2.push_ring([[5., 1., 0.], [6., 1., 0.], [6., 2., 0.], [5., 2., 0.]]); // interior
     mpoly.push(&poly2);
 
     // 3rd polygon
     let mut poly3 = Polygon3::new();
-    poly3.add_ring([[4., 0., 0.], [7., 0., 0.], [7., 3., 0.], [4., 3., 0.]]); // exterior
+    poly3.push_ring([[4., 0., 0.], [7., 0., 0.], [7., 3., 0.], [4., 3., 0.]]); // exterior
     mpoly.push(&poly3);
 
     let Ok(flat): geozero::error::Result<Geometry3> = mpoly.to_flatgeom() else {
@@ -91,9 +91,9 @@ fn multipolygon3d() {
 #[test]
 fn polygon() {
     let mut poly = Polygon2::new();
-    poly.add_ring([[0., 0.], [5., 0.], [5., 5.], [0., 5.]]); // exterior
-    poly.add_ring([[1., 1.], [2., 1.], [2., 2.], [1., 2.]]); // interior
-    poly.add_ring([[3., 3.], [4., 3.], [4., 4.], [3., 4.]]); // interior
+    poly.push_ring([[0., 0.], [5., 0.], [5., 5.], [0., 5.]]); // exterior
+    poly.push_ring([[1., 1.], [2., 1.], [2., 2.], [1., 2.]]); // interior
+    poly.push_ring([[3., 3.], [4., 3.], [4., 4.], [3., 4.]]); // interior
 
     // Conversion
     let Ok(geo) = poly.to_geo() else {
@@ -122,9 +122,9 @@ fn polygon() {
 #[test]
 fn polygon3d() {
     let mut poly = Polygon3::new();
-    poly.add_ring([[0., 0., 0.], [5., 0., 0.], [5., 5., 0.], [0., 5., 0.]]); // exterior
-    poly.add_ring([[1., 1., 0.], [2., 1., 0.], [2., 2., 0.], [1., 2., 0.]]); // interior
-    poly.add_ring([[3., 3., 0.], [4., 3., 0.], [4., 4., 0.], [3., 4., 0.]]); // interior
+    poly.push_ring([[0., 0., 0.], [5., 0., 0.], [5., 5., 0.], [0., 5., 0.]]); // exterior
+    poly.push_ring([[1., 1., 0.], [2., 1., 0.], [2., 2., 0.], [1., 2., 0.]]); // interior
+    poly.push_ring([[3., 3., 0.], [4., 3., 0.], [4., 4., 0.], [3., 4., 0.]]); // interior
 
     let Ok(flat): geozero::error::Result<Geometry3> = poly.to_flatgeom() else {
         panic!("Conversion failed");
@@ -140,9 +140,9 @@ fn polygon3d() {
 #[test]
 fn multilinestring() {
     let mut mls = MultiLineString2::new();
-    mls.add_linestring([[0., 0.], [5., 0.], [5., 5.], [0., 5.]]);
-    mls.add_linestring([[1., 0.], [5., 0.], [5., 5.], [0., 5.]]);
-    mls.add_linestring([[2., 0.], [5., 0.], [5., 5.], [0., 5.]]);
+    mls.push_line_string([[0., 0.], [5., 0.], [5., 5.], [0., 5.]]);
+    mls.push_line_string([[1., 0.], [5., 0.], [5., 5.], [0., 5.]]);
+    mls.push_line_string([[2., 0.], [5., 0.], [5., 5.], [0., 5.]]);
 
     // Conversion
     let Ok(geo) = mls.to_geo() else {
@@ -171,9 +171,9 @@ fn multilinestring() {
 #[test]
 fn multilinestring3d() {
     let mut mls = MultiLineString3::new();
-    mls.add_linestring([[0., 0., 0.], [5., 0., 0.], [5., 5., 0.], [0., 5., 0.]]);
-    mls.add_linestring([[1., 0., 0.], [5., 0., 0.], [5., 5., 0.], [0., 5., 0.]]);
-    mls.add_linestring([[2., 0., 0.], [5., 0., 0.], [5., 5., 0.], [0., 5., 0.]]);
+    mls.push_line_string([[0., 0., 0.], [5., 0., 0.], [5., 5., 0.], [0., 5., 0.]]);
+    mls.push_line_string([[1., 0., 0.], [5., 0., 0.], [5., 5., 0.], [0., 5., 0.]]);
+    mls.push_line_string([[2., 0., 0.], [5., 0., 0.], [5., 5., 0.], [0., 5., 0.]]);
 
     let Ok(flat): geozero::error::Result<Geometry3> = mls.to_flatgeom() else {
         panic!("Conversion failed");
@@ -375,7 +375,7 @@ fn point_roundtrip() {
     };
     match &flat {
         flatgeom::Geometry::Point(p) => {
-            assert_eq!(p.raw_coord(), &[1.5, 2.5]);
+            assert_eq!(p.coord(), &[1.5, 2.5]);
         }
         _ => panic!("Point expected"),
     }

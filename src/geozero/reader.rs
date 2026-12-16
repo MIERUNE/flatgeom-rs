@@ -50,7 +50,7 @@ fn process_point<const D: usize, P: geozero::GeomProcessor>(
     idx: usize,
 ) -> Result<(), geozero::error::GeozeroError> {
     processor.point_begin(idx)?;
-    let coord = geom.raw_coord();
+    let coord = geom.coord();
     if processor.multi_dim() && D >= 3 {
         processor.coordinate(coord[0], coord[1], Some(coord[2]), None, None, None, 0)?;
     } else {

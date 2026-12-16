@@ -29,7 +29,7 @@ mod polygon;
 /// index buffers / mesh topology) intentionally do not participate in
 /// geo-traits, since they don't represent geographic coordinates. The
 /// assertion fires at compile time when invoked from a `const` context
-/// (see [`geom_trait_body!`]).
+/// (see `geom_trait_body!`).
 pub const fn dim_of<const N: usize>() -> Dimensions {
     assert!(
         N >= 2,

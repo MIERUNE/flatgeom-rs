@@ -43,17 +43,23 @@ pub type PointView3<'a, C = f64> = PointView<'a, [C; 3]>;
 
 /// Read-only abstraction over [`Point`] and [`PointView`].
 pub trait PointRef<T: Coord> {
-    fn raw_coord(&self) -> &T;
+    fn coord(&self) -> &T;
 }
 
 impl<T: Coord> PointRef<T> for Point<T> {
-    fn raw_coord(&self) -> &T {
+    fn coord(&self) -> &T {
+        &self.coord
+    }
+}
+
+impl<T: Coord> PointRef<T> for &Point<T> {
+    fn coord(&self) -> &T {
         &self.coord
     }
 }
 
 impl<T: Coord> PointRef<T> for PointView<'_, T> {
-    fn raw_coord(&self) -> &T {
+    fn coord(&self) -> &T {
         self.coord
     }
 }
@@ -96,7 +102,7 @@ mod tests {
     #[test]
     fn point_basic() {
         let p: Point2 = Point::new([1.5, 2.5]);
-        assert_eq!(p.raw_coord(), &[1.5, 2.5]);
+        assert_eq!(p.coord(), &[1.5, 2.5]);
         let raw = p.into_raw();
         assert_eq!(raw, [1.5, 2.5]);
     }
@@ -105,16 +111,16 @@ mod tests {
     fn point_view_borrow() {
         let coord = [10.0_f64, 20.0];
         let view = PointView::from_raw(&coord);
-        assert_eq!(view.raw_coord(), &[10.0, 20.0]);
+        assert_eq!(view.coord(), &[10.0, 20.0]);
         let owned = view.to_owned();
-        assert_eq!(owned.raw_coord(), &[10.0, 20.0]);
+        assert_eq!(owned.coord(), &[10.0, 20.0]);
     }
 
     #[test]
     fn point_via_ref_trait() {
         let p: Point<[i32; 3]> = Point::new([1, 2, 3]);
         assert_eq!(
-            <Point<[i32; 3]> as PointRef<[i32; 3]>>::raw_coord(&p),
+            <Point<[i32; 3]> as PointRef<[i32; 3]>>::coord(&p),
             &[1, 2, 3]
         );
     }

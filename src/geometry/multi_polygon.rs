@@ -3,8 +3,8 @@ use alloc::vec::Vec;
 use core::ops::Range;
 
 use super::{
-    Coord,
-    offsets::{extend_ring_dedup_closing, validate_offsets},
+    Coord, OffsetError,
+    offsets::{extend_ring_dedup_closing, validate_offsets, validate_view},
     polygon::{Polygon, PolygonRef, PolygonView},
 };
 
@@ -34,11 +34,20 @@ pub type MultiPolygon2<C = f64> = MultiPolygon<[C; 2]>;
 pub type MultiPolygon3<C = f64> = MultiPolygon<[C; 3]>;
 
 /// Read-only borrowed view of a MultiPolygon.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy)]
 pub struct MultiPolygonView<'a, T: Coord> {
     coords: &'a [T],
     ring_offsets: &'a [u32],
     polygon_offsets: &'a [u32],
+}
+
+// Compare only the selected geometry, independent of its position in the parent.
+impl<T: Coord> PartialEq for MultiPolygonView<'_, T> {
+    fn eq(&self, other: &Self) -> bool {
+        self.polygon_ring_counts().eq(other.polygon_ring_counts())
+            && self.ring_lengths().eq(other.ring_lengths())
+            && self.coords() == other.coords()
+    }
 }
 
 pub type MultiPolygonView2<'a, C = f64> = MultiPolygonView<'a, [C; 2]>;
@@ -46,11 +55,25 @@ pub type MultiPolygonView3<'a, C = f64> = MultiPolygonView<'a, [C; 3]>;
 
 /// Read-only abstraction over [`MultiPolygon`] and [`MultiPolygonView`].
 pub trait MultiPolygonRef<T: Coord> {
-    fn coords(&self) -> &[T];
+    /// Replace the output with transformed coordinates, reusing its buffers.
+    fn transform_into<U: Coord>(&self, out: &mut MultiPolygon<U>, f: impl FnMut(&T) -> U) {
+        out.clear();
+        out.coords.extend(self.coords().iter().map(f));
+        let polygons = self.polygon_offsets();
+        if let (Some(&first), Some(&last)) = (polygons.first(), polygons.last()) {
+            let rings = &self.ring_offsets()[first as usize..=last as usize];
+            super::offsets::append_relative(&mut out.ring_offsets, rings);
+            super::offsets::append_relative(&mut out.polygon_offsets, polygons);
+        }
+    }
+
+    /// Full parent buffer, indexed by absolute offsets. Use `coords()` for just this geometry.
+    fn coord_buffer(&self) -> &[T];
     fn ring_offsets(&self) -> &[u32];
     fn polygon_offsets(&self) -> &[u32];
 
-    fn raw_coords(&self) -> &[T] {
+    /// Coordinate slice covered by the selected offsets.
+    fn coords(&self) -> &[T] {
         let polygon_offsets = self.polygon_offsets();
         let ring_offsets = self.ring_offsets();
         let Some(&polygon_start) = polygon_offsets.first() else {
@@ -64,7 +87,7 @@ pub trait MultiPolygonRef<T: Coord> {
             .copied()
             .unwrap_or(0);
         let end = ring_offsets.get(polygon_end as usize).copied().unwrap_or(0);
-        &self.coords()[start as usize..end as usize]
+        &self.coord_buffer()[start as usize..end as usize]
     }
     /// Returns per-polygon ring counts, derived as deltas of consecutive polygon offsets.
     fn polygon_ring_counts(&self) -> impl Clone + ExactSizeIterator<Item = u32> + '_ {
@@ -97,7 +120,7 @@ pub trait MultiPolygonRef<T: Coord> {
     {
         let r_prev = self.polygon_offsets().first().copied().unwrap_or(0);
         Iter {
-            coords: self.coords(),
+            coords: self.coord_buffer(),
             ring_offsets: self.ring_offsets(),
             polygon_offsets: self.polygon_offsets(),
             pos: 0,
@@ -105,17 +128,40 @@ pub trait MultiPolygonRef<T: Coord> {
             r_prev,
         }
     }
+    /// Borrow a range of parts in constant time, keeping absolute offsets.
+    /// Returns `None` for a reversed or out-of-bounds range. An empty range
+    /// retains its boundary. The source must have valid offsets.
+    fn slice(&self, range: Range<usize>) -> Option<MultiPolygonView<'_, T>> {
+        if range.start > range.end || range.end > self.len() {
+            return None;
+        }
+        let offsets = self.polygon_offsets().get(range.start..=range.end)?;
+        Some(MultiPolygonView::from_raw_unchecked(
+            self.coord_buffer(),
+            self.ring_offsets(),
+            offsets,
+        ))
+    }
+
+    /// Iterate over a half-open range of parts.
+    ///
+    /// # Panics
+    /// Panics for a reversed range or an end beyond `len()`.
     fn iter_range<'a>(&'a self, range: Range<usize>) -> Iter<'a, T>
     where
         T: 'a,
     {
+        assert!(
+            range.start <= range.end && range.end <= self.len(),
+            "invalid geometry range"
+        );
         let r_prev = self
             .polygon_offsets()
             .get(range.start)
             .copied()
             .unwrap_or(0);
         Iter {
-            coords: self.coords(),
+            coords: self.coord_buffer(),
             ring_offsets: self.ring_offsets(),
             polygon_offsets: self.polygon_offsets(),
             pos: range.start,
@@ -123,23 +169,23 @@ pub trait MultiPolygonRef<T: Coord> {
             r_prev,
         }
     }
-    fn get(&self, index: usize) -> PolygonView<'_, T> {
-        let len = self.len();
-        if index >= len {
-            panic!(
-                "index out of bounds: {} polygon(s) but index is {}",
-                len, index
-            );
+    /// Return the polygon at `index`, or `None` if it is out of bounds.
+    fn get(&self, index: usize) -> Option<PolygonView<'_, T>> {
+        if index >= self.len() {
+            return None;
         }
         let polygon_offsets = self.polygon_offsets();
         let r_start = polygon_offsets[index] as usize;
         let r_end = polygon_offsets[index + 1] as usize;
-        PolygonView::from_raw(self.coords(), &self.ring_offsets()[r_start..=r_end])
+        Some(PolygonView::from_raw_unchecked(
+            self.coord_buffer(),
+            &self.ring_offsets()[r_start..=r_end],
+        ))
     }
 }
 
 impl<T: Coord> MultiPolygonRef<T> for MultiPolygon<T> {
-    fn coords(&self) -> &[T] {
+    fn coord_buffer(&self) -> &[T] {
         &self.coords
     }
     fn ring_offsets(&self) -> &[u32] {
@@ -151,7 +197,7 @@ impl<T: Coord> MultiPolygonRef<T> for MultiPolygon<T> {
 }
 
 impl<T: Coord> MultiPolygonRef<T> for MultiPolygonView<'_, T> {
-    fn coords(&self) -> &[T] {
+    fn coord_buffer(&self) -> &[T] {
         self.coords
     }
     fn ring_offsets(&self) -> &[u32] {
@@ -215,7 +261,7 @@ where
     use serde::ser::SerializeStruct;
 
     let mut s = serializer.serialize_struct("MultiPolygon", 2)?;
-    s.serialize_field("coords", multi_polygon.raw_coords())?;
+    s.serialize_field("coords", multi_polygon.coords())?;
     s.serialize_field(
         "topology",
         &MultiPolygonTopology {
@@ -248,7 +294,9 @@ where
         let mut seq =
             serializer.serialize_seq(Some(1 + polygon_ring_counts.len() + ring_lengths.len()))?;
 
-        seq.serialize_element(&(self.polygon_count as u32))?;
+        seq.serialize_element(
+            &u32::try_from(self.polygon_count).map_err(serde::ser::Error::custom)?,
+        )?;
         for count in polygon_ring_counts {
             seq.serialize_element(&count)?;
         }
@@ -298,7 +346,32 @@ fn checked_sum<E: serde::de::Error>(values: &[u32], name: &str) -> Result<u32, E
 }
 
 impl<'a, T: Coord> MultiPolygonView<'a, T> {
-    pub const fn from_raw(
+    /// Checks non-decreasing absolute offsets within the parent buffers.
+    /// Equal adjacent offsets represent empty parts. No data is copied.
+    pub fn try_from_raw(
+        coords: &'a [T],
+        ring_offsets: &'a [u32],
+        polygon_offsets: &'a [u32],
+    ) -> Result<Self, OffsetError> {
+        validate_view(coords.len(), ring_offsets, "ring_offsets")?;
+        validate_view(ring_offsets.len() - 1, polygon_offsets, "polygon_offsets")?;
+        Ok(Self::from_raw_unchecked(
+            coords,
+            ring_offsets,
+            polygon_offsets,
+        ))
+    }
+
+    /// Borrow a view with absolute offsets into the parent buffers.
+    ///
+    /// # Panics
+    /// Panics on invalid offsets. Use [`Self::try_from_raw`] for untrusted input.
+    pub fn from_raw(coords: &'a [T], ring_offsets: &'a [u32], polygon_offsets: &'a [u32]) -> Self {
+        Self::try_from_raw(coords, ring_offsets, polygon_offsets).unwrap_or_else(|e| panic!("{e}"))
+    }
+
+    /// Borrows raw buffers without checking their offsets.
+    pub const fn from_raw_unchecked(
         coords: &'a [T],
         ring_offsets: &'a [u32],
         polygon_offsets: &'a [u32],
@@ -351,14 +424,23 @@ impl<T: Coord> MultiPolygon<T> {
 
     /// Create a new multipolygon from the given raw data, checking for validity.
     pub fn from_raw(coords: Vec<T>, ring_offsets: Vec<u32>, polygon_offsets: Vec<u32>) -> Self {
-        validate_offsets(coords.len(), &ring_offsets, "ring_offsets");
-        validate_offsets(ring_offsets.len() - 1, &polygon_offsets, "polygon_offsets");
+        Self::try_from_raw(coords, ring_offsets, polygon_offsets).unwrap_or_else(|e| panic!("{e}"))
+    }
 
-        Self {
+    /// Takes ownership of the buffers after checking that offsets start at zero,
+    /// never decrease and cover the entire corresponding buffer.
+    pub fn try_from_raw(
+        coords: Vec<T>,
+        ring_offsets: Vec<u32>,
+        polygon_offsets: Vec<u32>,
+    ) -> Result<Self, OffsetError> {
+        validate_offsets(coords.len(), &ring_offsets, "ring_offsets")?;
+        validate_offsets(ring_offsets.len() - 1, &polygon_offsets, "polygon_offsets")?;
+        Ok(Self::from_raw_unchecked(
             coords,
             ring_offsets,
             polygon_offsets,
-        }
+        ))
     }
 
     /// Creates a new multipolygon from the given raw data, without validity check.
@@ -383,31 +465,66 @@ impl<T: Coord> MultiPolygon<T> {
         self.polygon_offsets.push(0);
     }
 
-    /// Adds a polygon to the multipolygon.
+    /// Copy a polygon exactly, preserving empty polygons and explicit closing vertices.
+    /// Panics if the destination would exceed the u32 offset limit.
     pub fn push(&mut self, poly: &Polygon<T>) {
-        self.add_exterior(&poly.exterior());
-        for hole in poly.interiors() {
-            self.add_interior(&hole);
-        }
+        self.try_push(poly)
+            .expect("invalid polygon or offset overflow");
+    }
+
+    /// Append a polygon or borrowed view without rebuilding individual rings.
+    /// Invalid offsets and overflow leave the destination unchanged.
+    pub fn try_push(&mut self, poly: &impl PolygonRef<T>) -> Result<(), OffsetError> {
+        let offsets = poly.ring_offsets();
+        let coords = poly.coord_buffer();
+        validate_view(coords.len(), offsets, "ring_offsets")?;
+        let first = offsets[0];
+        let last = offsets[offsets.len() - 1];
+        let base = *self.ring_offsets.last().unwrap();
+        base.checked_add(last - first)
+            .ok_or_else(|| OffsetError::new("ring_offsets", "exceeds u32"))?;
+        let count = u32::try_from(offsets.len() - 1)
+            .ok()
+            .and_then(|n| self.polygon_offsets.last()?.checked_add(n))
+            .ok_or_else(|| OffsetError::new("polygon_offsets", "exceeds u32"))?;
+        self.coords
+            .extend_from_slice(&coords[first as usize..last as usize]);
+        self.ring_offsets
+            .extend(offsets[1..].iter().map(|&end| base + (end - first)));
+        self.polygon_offsets.push(count);
+        Ok(())
     }
 
     /// Adds a polygon with the given exterior ring.
-    pub fn add_exterior<I: IntoIterator<Item = T>>(&mut self, iter: I) {
-        self.add_ring(iter);
-        self.polygon_offsets
-            .push((self.ring_offsets.len() - 1) as u32);
+    /// Panics if a coordinate or ring offset would exceed `u32::MAX`.
+    pub fn push_exterior<I: IntoIterator<Item = T>>(&mut self, iter: I) {
+        let end = self.next_ring_offset(1);
+        self.push_ring(iter);
+        self.polygon_offsets.push(end);
     }
 
     /// Adds an interior ring to the last polygon.
-    pub fn add_interior<I: IntoIterator<Item = T>>(&mut self, iter: I) {
+    /// Panics if a coordinate or ring offset would exceed `u32::MAX`.
+    pub fn push_interior<I: IntoIterator<Item = T>>(&mut self, iter: I) {
         if self.is_empty() {
-            self.add_ring(core::iter::empty());
+            let end = self.next_ring_offset(2);
+            self.push_ring(iter);
+            // Insert the missing empty exterior before the new interior.
+            self.ring_offsets.insert(1, 0);
+            self.polygon_offsets.push(end);
         } else {
-            self.polygon_offsets.pop();
+            let end = self.next_ring_offset(1);
+            self.push_ring(iter);
+            *self.polygon_offsets.last_mut().unwrap() = end;
         }
-        self.add_ring(iter);
+    }
+
+    fn next_ring_offset(&self, count: u32) -> u32 {
         self.polygon_offsets
-            .push((self.ring_offsets.len() - 1) as u32);
+            .last()
+            .unwrap()
+            .checked_add(count)
+            .expect("ring offset exceeds u32")
     }
 
     /// Create a new MultiPolygon by applying the given transformation to all coordinates.
@@ -419,14 +536,19 @@ impl<T: Coord> MultiPolygon<T> {
         }
     }
 
+    /// Replace the output with transformed coordinates, reusing its buffers.
+    pub fn transform_into<U: Coord>(&self, out: &mut MultiPolygon<U>, f: impl FnMut(&T) -> U) {
+        MultiPolygonRef::transform_into(self, out, f);
+    }
+
     /// Applies the given transformation to all coordinates in the MultiPolygon.
-    pub fn transform_inplace(&mut self, mut f: impl FnMut(&T) -> T) {
+    pub fn transform_in_place(&mut self, mut f: impl FnMut(&T) -> T) {
         self.coords.iter_mut().for_each(|c| {
             *c = f(c);
         });
     }
 
-    fn add_ring<I: IntoIterator<Item = T>>(&mut self, iter: I) {
+    fn push_ring<I: IntoIterator<Item = T>>(&mut self, iter: I) {
         extend_ring_dedup_closing(&mut self.coords, &mut self.ring_offsets, iter);
     }
 }
@@ -474,7 +596,7 @@ impl<'a, T: Coord> Iterator for Iter<'a, T> {
             return None;
         }
         let r_next = self.polygon_offsets[self.pos + 1];
-        let view = PolygonView::from_raw(
+        let view = PolygonView::from_raw_unchecked(
             self.coords,
             &self.ring_offsets[self.r_prev as usize..=r_next as usize],
         );
@@ -506,23 +628,23 @@ mod tests {
 
         // 1st polygon
         let mut poly1 = Polygon2::new();
-        poly1.add_ring([[0., 0.], [5., 0.], [5., 5.], [0., 5.]]); // exterior
-        poly1.add_ring([[1., 1.], [2., 1.], [2., 2.], [1., 2.]]); // interior
-        poly1.add_ring([[3., 3.], [4., 3.], [4., 4.], [3., 4.]]); // interior
+        poly1.push_ring([[0., 0.], [5., 0.], [5., 5.], [0., 5.]]); // exterior
+        poly1.push_ring([[1., 1.], [2., 1.], [2., 2.], [1., 2.]]); // interior
+        poly1.push_ring([[3., 3.], [4., 3.], [4., 4.], [3., 4.]]); // interior
         mpoly.push(&poly1);
         assert!(!mpoly.is_empty());
         assert_eq!(mpoly.len(), 1);
 
         // 2nd polygon
         let mut poly2 = Polygon2::new();
-        poly2.add_ring([[4., 0.], [7., 0.], [7., 3.], [4., 3.]]); // exterior
-        poly2.add_ring([[5., 1.], [6., 1.], [6., 2.], [5., 2.]]); // interior
+        poly2.push_ring([[4., 0.], [7., 0.], [7., 3.], [4., 3.]]); // exterior
+        poly2.push_ring([[5., 1.], [6., 1.], [6., 2.], [5., 2.]]); // interior
         mpoly.push(&poly2);
         assert_eq!(mpoly.len(), 2);
 
         // 3rd polygon
         let mut poly3 = Polygon2::new();
-        poly3.add_ring([[4., 0.], [7., 0.], [7., 3.], [4., 3.]]); // exterior
+        poly3.push_ring([[4., 0.], [7., 0.], [7., 3.], [4., 3.]]); // exterior
         mpoly.push(&poly3);
         assert_eq!(mpoly.len(), 3);
 
@@ -577,11 +699,11 @@ mod tests {
         assert_eq!(mpoly.iter().count(), 0);
 
         // 1st polygon
-        mpoly.add_exterior([[0., 0.], [5., 0.], [5., 5.], [0., 5.], [0., 0.]]);
+        mpoly.push_exterior([[0., 0.], [5., 0.], [5., 5.], [0., 5.], [0., 0.]]);
         assert_eq!(mpoly.len(), 1);
-        mpoly.add_interior([[1., 1.], [2., 1.], [2., 2.], [1., 2.], [1., 1.]]);
+        mpoly.push_interior([[1., 1.], [2., 1.], [2., 2.], [1., 2.], [1., 1.]]);
         assert_eq!(mpoly.len(), 1);
-        mpoly.add_interior([[3., 3.], [4., 3.], [4., 4.], [3., 4.], [3., 3.]]);
+        mpoly.push_interior([[3., 3.], [4., 3.], [4., 4.], [3., 4.], [3., 3.]]);
         assert_eq!(mpoly.len(), 1);
         assert!(!mpoly.is_empty());
         for (i, poly) in mpoly.iter().enumerate() {
@@ -592,13 +714,13 @@ mod tests {
         }
 
         // 2nd polygon
-        mpoly.add_exterior([[4., 0.], [7., 0.], [7., 3.], [4., 3.], [4., 0.]]);
+        mpoly.push_exterior([[4., 0.], [7., 0.], [7., 3.], [4., 3.], [4., 0.]]);
         assert_eq!(mpoly.len(), 2);
-        mpoly.add_interior([[5., 1.], [6., 1.], [6., 2.], [5., 2.], [5., 1.]]);
+        mpoly.push_interior([[5., 1.], [6., 1.], [6., 2.], [5., 2.], [5., 1.]]);
         assert_eq!(mpoly.len(), 2);
 
         // 3rd polygon
-        mpoly.add_exterior([[4., 0.], [7., 0.], [7., 3.], [4., 3.], [4., 0.]]);
+        mpoly.push_exterior([[4., 0.], [7., 0.], [7., 3.], [4., 3.], [4., 0.]]);
         assert_eq!(mpoly.len(), 3);
 
         for (i, poly) in mpoly.iter().enumerate() {
@@ -646,11 +768,11 @@ mod tests {
         let mut mpoly = MultiPolygon2::new();
 
         // Start the 1st polygon with an empty exterior
-        mpoly.add_interior([[5., 1.], [6., 1.], [6., 2.], [5., 2.], [5., 1.]]);
-        assert_eq!(mpoly.get(0).exterior().len(), 0);
+        mpoly.push_interior([[5., 1.], [6., 1.], [6., 2.], [5., 2.], [5., 1.]]);
+        assert_eq!(mpoly.get(0).unwrap().exterior().len(), 0);
         assert_eq!(mpoly.len(), 1);
         // Start the 2nd polygon
-        mpoly.add_exterior([[4., 0.], [7., 0.], [7., 3.], [4., 3.], [4., 0.]]);
+        mpoly.push_exterior([[4., 0.], [7., 0.], [7., 3.], [4., 3.], [4., 0.]]);
         assert_eq!(mpoly.len(), 2);
     }
 
@@ -735,20 +857,20 @@ mod tests {
     fn test_transform() {
         {
             let mut mpoly = MultiPolygon2::new();
-            mpoly.add_exterior([[0., 0.], [5., 0.], [5., 5.], [0., 5.]]);
+            mpoly.push_exterior([[0., 0.], [5., 0.], [5., 5.], [0., 5.]]);
             let new_mpoly = mpoly.transform(|[x, y]| [x + 2., y + 1.]);
             assert_eq!(
-                new_mpoly.get(0).raw_coords(),
+                new_mpoly.get(0).unwrap().coords(),
                 [[2., 1.], [7., 1.], [7., 6.], [2., 6.]]
             );
         }
 
         {
             let mut mpoly = MultiPolygon2::new();
-            mpoly.add_exterior([[0., 0.], [5., 0.], [5., 5.], [0., 5.]]);
-            mpoly.transform_inplace(|[x, y]| [x + 2., y + 1.]);
+            mpoly.push_exterior([[0., 0.], [5., 0.], [5., 5.], [0., 5.]]);
+            mpoly.transform_in_place(|[x, y]| [x + 2., y + 1.]);
             assert_eq!(
-                mpoly.get(0).raw_coords(),
+                mpoly.get(0).unwrap().coords(),
                 [[2., 1.], [7., 1.], [7., 6.], [2., 6.]]
             );
         }

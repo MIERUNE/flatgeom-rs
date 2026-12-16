@@ -29,6 +29,7 @@ pub use multi_polygon::{
     MultiPolygon, MultiPolygon2, MultiPolygon3, MultiPolygonRef, MultiPolygonView,
     MultiPolygonView2, MultiPolygonView3,
 };
+pub use offsets::OffsetError;
 pub use point::{Point, Point2, Point3, PointRef, PointView, PointView2, PointView3};
 pub use polygon::{
     Polygon, Polygon2, Polygon3, PolygonRef, PolygonView, PolygonView2, PolygonView3,
@@ -41,7 +42,7 @@ use num_traits::{Num, NumCast};
 pub trait Coord: Copy + PartialEq {}
 /// Numeric type usable as a coordinate component.
 ///
-/// Bounds are aligned with [`geo_types::CoordNum`] (`Num + Copy + NumCast +
+/// Bounds are aligned with `geo_types::CoordNum` (`Num + Copy + NumCast +
 /// PartialOrd + Debug`) so that flatgeom geometries integrate transparently
 /// with `geo-traits` ↔ `geo-types` conversion helpers.
 pub trait CoordNum: Num + Copy + NumCast + PartialOrd + Debug {}

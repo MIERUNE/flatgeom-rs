@@ -1,5 +1,3 @@
-use geo_traits::LineStringTrait;
-
 use crate::geo_traits::{CoordRef, geom_trait_body};
 use crate::{CoordNum, LineString, LineStringRef, LineStringView};
 
@@ -10,10 +8,10 @@ macro_rules! line_string_trait_body {
         where
             Self: 'a;
         fn num_coords(&self) -> usize {
-            self.raw_coords().len()
+            LineStringRef::coords(self).len()
         }
         unsafe fn coord_unchecked(&self, i: usize) -> Self::CoordType<'_> {
-            CoordRef(unsafe { self.raw_coords().get_unchecked(i) })
+            CoordRef(&LineStringRef::coords(self)[i])
         }
     };
 }
@@ -22,7 +20,7 @@ impl<T: CoordNum, const N: usize> geo_traits::GeometryTrait for LineString<[T; N
     geom_trait_body!(LineString, LineString = LineString<[T; N]>, dim = N);
 }
 
-impl<T: CoordNum, const N: usize> LineStringTrait for LineString<[T; N]> {
+impl<T: CoordNum, const N: usize> geo_traits::LineStringTrait for LineString<[T; N]> {
     line_string_trait_body!();
 }
 
@@ -30,7 +28,7 @@ impl<'g, T: CoordNum + 'g, const N: usize> geo_traits::GeometryTrait for &'g Lin
     geom_trait_body!(LineString, LineString = LineString<[T; N]>, dim = N);
 }
 
-impl<'g, T: CoordNum + 'g, const N: usize> LineStringTrait for &'g LineString<[T; N]> {
+impl<'g, T: CoordNum + 'g, const N: usize> geo_traits::LineStringTrait for &'g LineString<[T; N]> {
     line_string_trait_body!();
 }
 
@@ -38,7 +36,7 @@ impl<'v, T: CoordNum, const N: usize> geo_traits::GeometryTrait for LineStringVi
     geom_trait_body!(LineString, LineString = LineStringView<'v, [T; N]>, dim = N);
 }
 
-impl<'v, T: CoordNum, const N: usize> LineStringTrait for LineStringView<'v, [T; N]> {
+impl<'v, T: CoordNum, const N: usize> geo_traits::LineStringTrait for LineStringView<'v, [T; N]> {
     line_string_trait_body!();
 }
 
@@ -46,7 +44,7 @@ impl<'v, T: CoordNum, const N: usize> LineStringTrait for LineStringView<'v, [T;
 mod tests {
     use super::*;
     use alloc::vec;
-    use geo_traits::{CoordTrait, Dimensions, GeometryTrait};
+    use geo_traits::{CoordTrait, Dimensions, GeometryTrait, LineStringTrait};
 
     #[test]
     fn linestring_2d() {

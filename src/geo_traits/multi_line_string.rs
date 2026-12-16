@@ -16,7 +16,7 @@ macro_rules! multi_line_string_trait_body {
             let off = self.line_offsets();
             let s = off[i] as usize;
             let e = off[i + 1] as usize;
-            LineStringView::from_raw(unsafe { self.raw_coords().get_unchecked(s..e) })
+            LineStringView::from_raw(&self.coord_buffer()[s..e])
         }
     };
 }
@@ -61,8 +61,8 @@ mod tests {
     #[test]
     fn multilinestring_via_trait() {
         let mut mls: MultiLineString<[f64; 2]> = MultiLineString::new();
-        mls.add_linestring([[0.0, 0.0], [1.0, 1.0]]);
-        mls.add_linestring([[2.0, 2.0], [3.0, 3.0], [4.0, 4.0]]);
+        mls.push_line_string([[0.0, 0.0], [1.0, 1.0]]);
+        mls.push_line_string([[2.0, 2.0], [3.0, 3.0], [4.0, 4.0]]);
 
         assert_eq!(MultiLineStringTrait::num_line_strings(&mls), 2);
         let ls1 = MultiLineStringTrait::line_string(&mls, 1).unwrap();
@@ -72,8 +72,8 @@ mod tests {
     #[test]
     fn multilinestring_ref_via_trait() {
         let mut mls: MultiLineString<[f64; 2]> = MultiLineString::new();
-        mls.add_linestring([[0.0, 0.0], [1.0, 1.0]]);
-        mls.add_linestring([[2.0, 2.0], [3.0, 3.0], [4.0, 4.0]]);
+        mls.push_line_string([[0.0, 0.0], [1.0, 1.0]]);
+        mls.push_line_string([[2.0, 2.0], [3.0, 3.0], [4.0, 4.0]]);
 
         let mls_ref = &mls;
         assert_eq!(MultiLineStringTrait::num_line_strings(&mls_ref), 2);

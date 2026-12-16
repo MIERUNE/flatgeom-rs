@@ -40,29 +40,43 @@ pub type MultiPointView3<'a, C = f64> = MultiPointView<'a, [C; 3]>;
 
 /// Read-only abstraction over [`MultiPoint`] and [`MultiPointView`].
 pub trait MultiPointRef<T: Coord> {
-    fn raw_coords(&self) -> &[T];
+    /// Replace the output with transformed coordinates, reusing its buffers.
+    fn transform_into<U: Coord>(&self, out: &mut MultiPoint<U>, f: impl FnMut(&T) -> U) {
+        out.clear();
+        out.coords.extend(self.coords().iter().map(f));
+    }
+
+    fn coords(&self) -> &[T];
 
     fn len(&self) -> usize {
-        self.raw_coords().len()
+        self.coords().len()
     }
     fn is_empty(&self) -> bool {
-        self.raw_coords().is_empty()
+        self.coords().is_empty()
     }
     fn get(&self, index: usize) -> Option<T> {
-        self.raw_coords().get(index).cloned()
+        self.coords().get(index).cloned()
     }
     fn iter<'a>(&'a self) -> impl Iterator<Item = T> + 'a
     where
         T: 'a,
     {
-        self.raw_coords().iter().cloned()
+        self.coords().iter().cloned()
     }
+    /// Iterate over a half-open range of parts.
+    ///
+    /// # Panics
+    /// Panics for a reversed range or an end beyond `len()`.
     fn iter_range<'a>(&'a self, range: Range<usize>) -> Iter<'a, T>
     where
         T: 'a,
     {
+        assert!(
+            range.start <= range.end && range.end <= self.len(),
+            "invalid geometry range"
+        );
         Iter {
-            slice: self.raw_coords(),
+            slice: self.coords(),
             pos: range.start,
             end: range.end,
         }
@@ -70,13 +84,13 @@ pub trait MultiPointRef<T: Coord> {
 }
 
 impl<T: Coord> MultiPointRef<T> for MultiPoint<T> {
-    fn raw_coords(&self) -> &[T] {
+    fn coords(&self) -> &[T] {
         &self.coords
     }
 }
 
 impl<T: Coord> MultiPointRef<T> for MultiPointView<'_, T> {
-    fn raw_coords(&self) -> &[T] {
+    fn coords(&self) -> &[T] {
         self.coords
     }
 }
@@ -136,8 +150,13 @@ impl<T: Coord> MultiPoint<T> {
         }
     }
 
+    /// Replace the output with transformed coordinates, reusing its buffers.
+    pub fn transform_into<U: Coord>(&self, out: &mut MultiPoint<U>, f: impl FnMut(&T) -> U) {
+        MultiPointRef::transform_into(self, out, f);
+    }
+
     /// Applies the given transformation to all coordinates in the MultiPoint.
-    pub fn transform_inplace(&mut self, mut f: impl FnMut(&T) -> T) {
+    pub fn transform_in_place(&mut self, mut f: impl FnMut(&T) -> T) {
         self.coords.iter_mut().for_each(|c| {
             *c = f(c);
         });
@@ -236,7 +255,7 @@ mod tests {
     fn test_mpoints_from_raw() {
         let mpoints = MultiPoint2::from_raw([[1.2, 2.1], [3.4, 4.3]].to_vec());
         assert_eq!(mpoints.as_ref(), [[1.2, 2.1], [3.4, 4.3]]);
-        assert_eq!(mpoints.raw_coords(), [[1.2, 2.1], [3.4, 4.3]]);
+        assert_eq!(mpoints.coords(), [[1.2, 2.1], [3.4, 4.3]]);
     }
 
     #[test]
@@ -245,7 +264,7 @@ mod tests {
             let mpoints = MultiPoint2::from_raw([[0., 0.], [5., 0.], [5., 5.], [0., 5.]].to_vec());
             let new_mpoints = mpoints.transform(|[x, y]| [x + 2., y + 1.]);
             assert_eq!(
-                new_mpoints.raw_coords(),
+                new_mpoints.coords(),
                 [[2., 1.], [7., 1.], [7., 6.], [2., 6.]]
             );
         }
@@ -253,11 +272,8 @@ mod tests {
         {
             let mut mpoints =
                 MultiPoint2::from_raw([[0., 0.], [5., 0.], [5., 5.], [0., 5.]].to_vec());
-            mpoints.transform_inplace(|[x, y]| [x + 2., y + 1.]);
-            assert_eq!(
-                mpoints.raw_coords(),
-                [[2., 1.], [7., 1.], [7., 6.], [2., 6.]]
-            );
+            mpoints.transform_in_place(|[x, y]| [x + 2., y + 1.]);
+            assert_eq!(mpoints.coords(), [[2., 1.], [7., 1.], [7., 6.], [2., 6.]]);
         }
     }
 }

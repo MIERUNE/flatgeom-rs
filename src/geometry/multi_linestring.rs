@@ -3,9 +3,9 @@ use alloc::vec::Vec;
 use core::ops::Range;
 
 use super::{
-    Coord,
+    Coord, OffsetError,
     linestring::LineStringView,
-    offsets::{rebase_offsets, validate_offsets},
+    offsets::{rebase_offsets, validate_offsets, validate_view},
 };
 
 #[cfg(feature = "serde")]
@@ -29,10 +29,17 @@ pub type MultiLineString2<C = f64> = MultiLineString<[C; 2]>;
 pub type MultiLineString3<C = f64> = MultiLineString<[C; 3]>;
 
 /// Read-only borrowed view of a MultiLineString.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy)]
 pub struct MultiLineStringView<'a, T: Coord> {
     coords: &'a [T],
     line_offsets: &'a [u32],
+}
+
+// Compare only the selected geometry, independent of its position in the parent.
+impl<T: Coord> PartialEq for MultiLineStringView<'_, T> {
+    fn eq(&self, other: &Self) -> bool {
+        self.line_lengths().eq(other.line_lengths()) && self.coords() == other.coords()
+    }
 }
 
 pub type MultiLineStringView2<'a, C = f64> = MultiLineStringView<'a, [C; 2]>;
@@ -40,16 +47,49 @@ pub type MultiLineStringView3<'a, C = f64> = MultiLineStringView<'a, [C; 3]>;
 
 /// Read-only abstraction over [`MultiLineString`] and [`MultiLineStringView`].
 pub trait MultiLineStringRef<T: Coord> {
-    fn coords(&self) -> &[T];
+    /// Full parent buffer, indexed by absolute offsets. Use `coords()` for just this geometry.
+    fn coord_buffer(&self) -> &[T];
     fn line_offsets(&self) -> &[u32];
 
-    fn raw_coords(&self) -> &[T] {
+    /// Coordinate slice covered by the selected offsets.
+    fn coords(&self) -> &[T] {
         let offsets = self.line_offsets();
         match (offsets.first(), offsets.last()) {
-            (Some(&start), Some(&end)) => &self.coords()[start as usize..end as usize],
+            (Some(&start), Some(&end)) => &self.coord_buffer()[start as usize..end as usize],
             _ => &[],
         }
     }
+    /// Borrows each line as a slice, including empty lines.
+    fn iter_paths<'a>(&'a self) -> impl ExactSizeIterator<Item = &'a [T]> + 'a
+    where
+        T: 'a,
+    {
+        let coords = self.coord_buffer();
+        self.line_offsets()
+            .windows(2)
+            .map(move |pair| &coords[pair[0] as usize..pair[1] as usize])
+    }
+
+    /// Transforms only this view's coordinates, reusing both output buffers.
+    /// Absolute offsets in a parent buffer become zero-based in the result.
+    ///
+    /// ```
+    /// use flatgeom::{MultiLineString, MultiLineStringRef, MultiLineStringView};
+    /// let coords = [[0, 0], [1, 1], [9, 9], [5, 5], [6, 6]];
+    /// let offsets = [0, 2, 3, 5];
+    /// let feature = MultiLineStringView::try_from_raw(&coords, &offsets[2..=3])?;
+    /// let mut out = MultiLineString::new();
+    /// feature.transform_into(&mut out, |[x, y]| [x * 2, y * 2]);
+    /// assert_eq!(out.coords(), &[[10, 10], [12, 12]]);
+    /// assert_eq!(out.line_offsets(), &[0, 2]);
+    /// # Ok::<(), flatgeom::OffsetError>(())
+    /// ```
+    fn transform_into<U: Coord>(&self, out: &mut MultiLineString<U>, f: impl FnMut(&T) -> U) {
+        out.clear();
+        out.coords.extend(self.coords().iter().map(f));
+        super::offsets::append_relative(&mut out.line_offsets, self.line_offsets());
+    }
+
     /// Returns line vertex counts, derived as deltas of consecutive line offsets.
     fn line_lengths(&self) -> impl Clone + ExactSizeIterator<Item = u32> + '_ {
         self.line_offsets()
@@ -67,18 +107,40 @@ pub trait MultiLineStringRef<T: Coord> {
         T: 'a,
     {
         Iter {
-            coords: self.coords(),
+            coords: self.coord_buffer(),
             offsets: self.line_offsets(),
             pos: 0,
             end: self.len(),
         }
     }
+    /// Borrow a range of parts in constant time, keeping absolute offsets.
+    /// Returns `None` for a reversed or out-of-bounds range. An empty range
+    /// retains its boundary. The source must have valid offsets.
+    fn slice(&self, range: Range<usize>) -> Option<MultiLineStringView<'_, T>> {
+        if range.start > range.end || range.end > self.len() {
+            return None;
+        }
+        let offsets = self.line_offsets().get(range.start..=range.end)?;
+        Some(MultiLineStringView::from_raw_unchecked(
+            self.coord_buffer(),
+            offsets,
+        ))
+    }
+
+    /// Iterate over a half-open range of parts.
+    ///
+    /// # Panics
+    /// Panics for a reversed range or an end beyond `len()`.
     fn iter_range<'a>(&'a self, range: Range<usize>) -> Iter<'a, T>
     where
         T: 'a,
     {
+        assert!(
+            range.start <= range.end && range.end <= self.len(),
+            "invalid geometry range"
+        );
         Iter {
-            coords: self.coords(),
+            coords: self.coord_buffer(),
             offsets: self.line_offsets(),
             pos: range.start,
             end: range.end,
@@ -90,13 +152,13 @@ pub trait MultiLineStringRef<T: Coord> {
             return None;
         }
         Some(LineStringView::from_raw(
-            &self.coords()[offsets[index] as usize..offsets[index + 1] as usize],
+            &self.coord_buffer()[offsets[index] as usize..offsets[index + 1] as usize],
         ))
     }
 }
 
 impl<T: Coord> MultiLineStringRef<T> for MultiLineString<T> {
-    fn coords(&self) -> &[T] {
+    fn coord_buffer(&self) -> &[T] {
         &self.coords
     }
     fn line_offsets(&self) -> &[u32] {
@@ -105,7 +167,7 @@ impl<T: Coord> MultiLineStringRef<T> for MultiLineString<T> {
 }
 
 impl<T: Coord> MultiLineStringRef<T> for MultiLineStringView<'_, T> {
-    fn coords(&self) -> &[T] {
+    fn coord_buffer(&self) -> &[T] {
         self.coords
     }
     fn line_offsets(&self) -> &[u32] {
@@ -168,13 +230,60 @@ where
     use serde::ser::SerializeStruct;
 
     let mut s = serializer.serialize_struct("MultiLineString", 2)?;
-    s.serialize_field("coords", multi_line_string.raw_coords())?;
+    s.serialize_field("coords", multi_line_string.coords())?;
     s.serialize_field("topology", &OffsetLengths(multi_line_string.line_lengths()))?;
     s.end()
 }
 
 impl<'a, T: Coord> MultiLineStringView<'a, T> {
-    pub const fn from_raw(coords: &'a [T], line_offsets: &'a [u32]) -> Self {
+    /// Iterate a complete coordinate buffer with optional single-path offsets.
+    /// Empty offsets mean one path for nonempty coordinates and no paths otherwise.
+    /// Explicit offsets must span the whole buffer. Repeated boundaries preserve empty paths.
+    ///
+    /// ```
+    /// use flatgeom::MultiLineStringView;
+    /// let points = [[1, 2], [3, 4]];
+    /// let mut paths = MultiLineStringView::try_compact_paths(&points, &[])?;
+    /// assert_eq!(paths.next(), Some(&points[..]));
+    /// assert_eq!(paths.next(), None);
+    /// # Ok::<(), flatgeom::OffsetError>(())
+    /// ```
+    pub fn try_compact_paths(
+        coords: &'a [T],
+        offsets: &'a [u32],
+    ) -> Result<impl ExactSizeIterator<Item = &'a [T]> + 'a, OffsetError> {
+        let count = if offsets.is_empty() {
+            usize::from(!coords.is_empty())
+        } else {
+            validate_offsets(coords.len(), offsets, "line_offsets")?;
+            offsets.len() - 1
+        };
+        Ok((0..count).map(move |i| {
+            if offsets.is_empty() {
+                coords
+            } else {
+                &coords[offsets[i] as usize..offsets[i + 1] as usize]
+            }
+        }))
+    }
+
+    /// Checks non-decreasing absolute offsets within the parent buffers.
+    /// Equal adjacent offsets represent empty parts. No data is copied.
+    pub fn try_from_raw(coords: &'a [T], line_offsets: &'a [u32]) -> Result<Self, OffsetError> {
+        validate_view(coords.len(), line_offsets, "line_offsets")?;
+        Ok(Self::from_raw_unchecked(coords, line_offsets))
+    }
+
+    /// Borrow a view with absolute offsets into the parent buffers.
+    ///
+    /// # Panics
+    /// Panics on invalid offsets. Use [`Self::try_from_raw`] for untrusted input.
+    pub fn from_raw(coords: &'a [T], line_offsets: &'a [u32]) -> Self {
+        Self::try_from_raw(coords, line_offsets).unwrap_or_else(|e| panic!("{e}"))
+    }
+
+    /// Borrows raw buffers without checking their offsets.
+    pub const fn from_raw_unchecked(coords: &'a [T], line_offsets: &'a [u32]) -> Self {
         Self {
             coords,
             line_offsets,
@@ -205,11 +314,14 @@ impl<T: Coord> MultiLineString<T> {
     }
 
     pub fn from_raw(coords: Vec<T>, line_offsets: Vec<u32>) -> Self {
-        validate_offsets(coords.len(), &line_offsets, "line_offsets");
-        Self {
-            coords,
-            line_offsets,
-        }
+        Self::try_from_raw(coords, line_offsets).unwrap_or_else(|e| panic!("{e}"))
+    }
+
+    /// Takes ownership of the buffers after checking that offsets start at zero,
+    /// never decrease and cover the entire corresponding buffer.
+    pub fn try_from_raw(coords: Vec<T>, line_offsets: Vec<u32>) -> Result<Self, OffsetError> {
+        validate_offsets(coords.len(), &line_offsets, "line_offsets")?;
+        Ok(Self::from_raw_unchecked(coords, line_offsets))
     }
 
     pub fn from_raw_unchecked(coords: Vec<T>, line_offsets: Vec<u32>) -> Self {
@@ -227,21 +339,27 @@ impl<T: Coord> MultiLineString<T> {
     }
 
     /// Add a linestring to the MultiLineString.
-    pub fn add_linestring<I: IntoIterator<Item = T>>(&mut self, iter: I) {
+    /// Panics if the coordinate offset would exceed `u32::MAX`.
+    pub fn push_line_string<I: IntoIterator<Item = T>>(&mut self, iter: I) {
+        let head = self.coords.len();
         self.coords.extend(iter);
-        self.line_offsets.push(self.coords.len() as u32);
+        super::offsets::finish_part(&mut self.coords, &mut self.line_offsets, head);
     }
 
     /// Create a new MultiLineString by applying the given transformation to all coordinates.
     pub fn transform<T2: Coord>(&self, f: impl Fn(&T) -> T2) -> MultiLineString<T2> {
-        MultiLineString {
-            coords: self.coords.iter().map(f).collect(),
-            line_offsets: self.line_offsets.clone(),
-        }
+        let mut out = MultiLineString::new();
+        self.transform_into(&mut out, f);
+        out
+    }
+
+    /// Reuses both buffers in `out`. See [`MultiLineStringRef::transform_into`].
+    pub fn transform_into<U: Coord>(&self, out: &mut MultiLineString<U>, f: impl FnMut(&T) -> U) {
+        MultiLineStringRef::transform_into(self, out, f);
     }
 
     /// Applies the given transformation to all coordinates in the MultiLineString.
-    pub fn transform_inplace(&mut self, mut f: impl FnMut(&T) -> T) {
+    pub fn transform_in_place(&mut self, mut f: impl FnMut(&T) -> T) {
         self.coords.iter_mut().for_each(|c| {
             *c = f(c);
         });
@@ -319,9 +437,9 @@ mod tests {
         assert_eq!(mline.iter().count(), 3);
         for (i, line) in mline.iter().enumerate() {
             match i {
-                0 => assert_eq!(line.raw_coords(), &[[0., 1.], [2., 3.], [4., 5.]]),
-                1 => assert_eq!(line.raw_coords(), &[[6., 7.], [8., 9.]]),
-                2 => assert_eq!(line.raw_coords(), &[[10., 11.], [12., 13.]]),
+                0 => assert_eq!(line.coords(), &[[0., 1.], [2., 3.], [4., 5.]]),
+                1 => assert_eq!(line.coords(), &[[6., 7.], [8., 9.]]),
+                2 => assert_eq!(line.coords(), &[[10., 11.], [12., 13.]]),
                 _ => unreachable!(),
             }
         }
@@ -336,7 +454,7 @@ mod tests {
         assert!(!mline.is_empty());
         for (i, _line) in mline.iter().enumerate() {
             match i {
-                0 => assert_eq!(_line.raw_coords(), &[[1., 2.], [3., 4.]]),
+                0 => assert_eq!(_line.coords(), &[[1., 2.], [3., 4.]]),
                 _ => unreachable!(),
             }
         }
@@ -355,32 +473,32 @@ mod tests {
         let mut mline = MultiLineString2::new();
         assert_eq!(mline.len(), 0);
 
-        mline.add_linestring(vec![[0., 0.], [1., 1.], [2., 2.]]);
+        mline.push_line_string(vec![[0., 0.], [1., 1.], [2., 2.]]);
         assert_eq!(mline.len(), 1);
 
-        mline.add_linestring(vec![[3., 3.], [4., 4.], [5., 5.]]);
+        mline.push_line_string(vec![[3., 3.], [4., 4.], [5., 5.]]);
         assert_eq!(mline.len(), 2);
 
-        mline.add_linestring(vec![[6., 6.], [7., 7.], [8., 8.], [9., 9.]]);
+        mline.push_line_string(vec![[6., 6.], [7., 7.], [8., 8.], [9., 9.]]);
         assert_eq!(mline.len(), 3);
 
-        mline.add_linestring(vec![[1., 1.], [2., 2.], [3., 3.], [4., 4.]]);
+        mline.push_line_string(vec![[1., 1.], [2., 2.], [3., 3.], [4., 4.]]);
         assert_eq!(mline.len(), 4);
 
         for (i, line) in mline.iter().enumerate() {
             match i {
-                0 => assert_eq!(line.raw_coords(), &[[0., 0.], [1., 1.], [2., 2.]]),
-                1 => assert_eq!(line.raw_coords(), &[[3., 3.], [4., 4.], [5., 5.]]),
-                2 => assert_eq!(line.raw_coords(), &[[6., 6.], [7., 7.], [8., 8.], [9., 9.]]),
-                3 => assert_eq!(line.raw_coords(), &[[1., 1.], [2., 2.], [3., 3.], [4., 4.]]),
+                0 => assert_eq!(line.coords(), &[[0., 0.], [1., 1.], [2., 2.]]),
+                1 => assert_eq!(line.coords(), &[[3., 3.], [4., 4.], [5., 5.]]),
+                2 => assert_eq!(line.coords(), &[[6., 6.], [7., 7.], [8., 8.], [9., 9.]]),
+                3 => assert_eq!(line.coords(), &[[1., 1.], [2., 2.], [3., 3.], [4., 4.]]),
                 _ => unreachable!(),
             }
         }
 
         for (i, line) in mline.iter_range(1..3).enumerate() {
             match i {
-                0 => assert_eq!(line.raw_coords(), &[[3., 3.], [4., 4.], [5., 5.]]),
-                1 => assert_eq!(line.raw_coords(), &[[6., 6.], [7., 7.], [8., 8.], [9., 9.]]),
+                0 => assert_eq!(line.coords(), &[[3., 3.], [4., 4.], [5., 5.]]),
+                1 => assert_eq!(line.coords(), &[[6., 6.], [7., 7.], [8., 8.], [9., 9.]]),
                 _ => unreachable!(),
             }
         }
@@ -390,20 +508,20 @@ mod tests {
     fn test_transform() {
         {
             let mut mlines: MultiLineString2 = MultiLineString2::new();
-            mlines.add_linestring([[0., 0.], [5., 0.], [5., 5.], [0., 5.]]);
+            mlines.push_line_string([[0., 0.], [5., 0.], [5., 5.], [0., 5.]]);
             let new_mlines = mlines.transform(|[x, y]| [x + 2., y + 1.]);
             assert_eq!(
-                new_mlines.iter().next().unwrap().raw_coords(),
+                new_mlines.iter().next().unwrap().coords(),
                 [[2., 1.], [7., 1.], [7., 6.], [2., 6.]]
             );
         }
 
         {
             let mut mlines = MultiLineString2::new();
-            mlines.add_linestring([[0., 0.], [5., 0.], [5., 5.], [0., 5.]]);
-            mlines.transform_inplace(|[x, y]| [x + 2., y + 1.]);
+            mlines.push_line_string([[0., 0.], [5., 0.], [5., 5.], [0., 5.]]);
+            mlines.transform_in_place(|[x, y]| [x + 2., y + 1.]);
             assert_eq!(
-                mlines.iter().next().unwrap().raw_coords(),
+                mlines.iter().next().unwrap().coords(),
                 [[2., 1.], [7., 1.], [7., 6.], [2., 6.]]
             );
         }

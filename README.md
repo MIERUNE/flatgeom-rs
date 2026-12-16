@@ -1,8 +1,64 @@
-# flatgeom
+# flatgeom-rs
 
 [![Test](https://github.com/MIERUNE/flatgeom-rs/actions/workflows/Test.yml/badge.svg)](https://github.com/MIERUNE/flatgeom-rs/actions/workflows/Test.yml)
 [![codecov](https://codecov.io/gh/MIERUNE/flatgeom-rs/graph/badge.svg?token=iFJds9bJoo)](https://codecov.io/gh/MIERUNE/flatgeom-rs)
 
-Experimental.
+Geospatial primitives for Rust. Each geometry uses flat coordinate arrays and offsets instead of nested vectors.
 
-Geospatial geometry primitives in a per-feature SoA layout.
+The API is experimental.
+
+## Borrowing line strings
+
+A `MultiLineStringView` borrows two arrays, one for coordinates and one for
+offsets. The offsets `[0, 2, 5]` split the coordinates into two lines,
+`coords[0..2]` and `coords[2..5]`.
+
+```rust
+use flatgeom::{MultiLineString, MultiLineStringRef, MultiLineStringView};
+
+let coords = [[0, 0], [1, 1], [5, 5], [6, 6], [7, 7]];
+let lines = MultiLineStringView::try_from_raw(&coords, &[0, 2, 5]).unwrap();
+
+let second = lines.slice(1..2).unwrap();
+assert_eq!(second.line_offsets(), &[2, 5]);
+assert_eq!(second.coord_buffer(), &coords);
+assert_eq!(second.coords(), &coords[2..5]);
+
+let mut output = MultiLineString::new();
+second.transform_into(&mut output, |[x, y]| [x * 2, y * 2]);
+assert_eq!(output.line_offsets(), &[0, 3]);
+assert_eq!(output.coords(), &[[10, 10], [12, 12], [14, 14]]);
+```
+
+`slice` takes constant time and keeps the original offsets. `transform_into`
+writes just the selected line to `output`, reusing its buffers. The offsets
+in `output` start at zero.
+
+## Skipping empty polygons
+
+In a `MultiPolygon`, ring offsets index coordinates and polygon offsets index
+rings. Here the polygon offsets `[0, 0, 1]` describe an empty polygon followed
+by a triangle.
+
+```rust
+use flatgeom::{MultiPolygon, MultiPolygonRef, MultiPolygonView, PolygonRef};
+
+let coords = [[0, 0], [3, 0], [0, 3], [0, 0]];
+let polygons = MultiPolygonView::try_from_raw(&coords, &[0, 4], &[0, 0, 1]).unwrap();
+
+let mut output = MultiPolygon::new();
+for polygon in polygons.iter().filter(|p| !p.is_empty()) {
+    output.try_push(&polygon).unwrap();
+}
+
+assert_eq!(output.polygon_offsets(), &[0, 1]);
+assert_eq!(output.ring_offsets(), &[0, 4]);
+assert_eq!(output.coords(), &coords);
+```
+
+`try_push` copies the ring as stored, including the repeated vertex at the end.
+
+## Cargo features
+
+`geozero` is enabled by default. `geo-traits`, `geo-types` and `serde` are
+opt-in features. For `no_std` with `alloc`, set `default-features = false`.

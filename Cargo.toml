@@ -7,12 +7,13 @@ repository = "https://github.com/MIERUNE/flatgeom-rs"
 authors = ["Taku Fukada <naninunenor@gmail.com>", "MIERUNE Inc. <info@mierune.co.jp>"]
 license = "MIT"
 categories = ["graphics", "science", "no-std"]
+exclude = ["/docs/**"]
 
 [features]
 default = ["geozero"]
 
 [dependencies]
-num-traits = "0.2.19"
+num-traits = { version = "0.2.19", default-features = false }
 geo-traits = { version = "0.3", default-features = false, optional = true }
 geozero = { version = "0.15", default-features = false, optional = true }
 serde = { version = "1.0.203", features = ["derive"], optional = true }

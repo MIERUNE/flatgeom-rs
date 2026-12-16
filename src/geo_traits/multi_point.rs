@@ -13,7 +13,7 @@ macro_rules! multi_point_trait_body {
             self.len()
         }
         unsafe fn point_unchecked(&self, i: usize) -> Self::InnerPointType<'_> {
-            PointView::from_raw(unsafe { self.raw_coords().get_unchecked(i) })
+            PointView::from_raw(unsafe { self.coords().get_unchecked(i) })
         }
     };
 }
