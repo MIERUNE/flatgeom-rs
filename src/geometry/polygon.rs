@@ -4,7 +4,7 @@ use alloc::vec::Vec;
 
 use super::{
     Coord, OffsetError,
-    linestring::{LineStringRef, LineStringView},
+    line_string::{LineStringRef, LineStringView},
     offsets::{extend_ring_dedup_closing, rebase_offsets, validate_offsets, validate_view},
 };
 

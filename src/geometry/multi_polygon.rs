@@ -616,7 +616,7 @@ impl<'a, T: Coord> ExactSizeIterator for Iter<'a, T> {}
 #[cfg(test)]
 mod tests {
     use super::{super::polygon::Polygon2, *};
-    use crate::geometry::linestring::LineStringRef;
+    use crate::geometry::line_string::LineStringRef;
     use alloc::vec::Vec;
 
     #[test]

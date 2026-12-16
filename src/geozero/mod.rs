@@ -14,7 +14,7 @@ impl<const D: usize, T: GeozeroGeometry> ToFlatgeom<D> for T {
         let mut writer = writer::FlatgeomWriter::<D>::new();
         self.process_geom(&mut writer)?;
         writer
-            .take_geometry()
+            .into_geometry()
             .ok_or(GeozeroError::Geometry("Missing geometry".to_string()))
     }
 }

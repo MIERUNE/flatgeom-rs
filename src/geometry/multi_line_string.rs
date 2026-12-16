@@ -4,14 +4,14 @@ use core::ops::Range;
 
 use super::{
     Coord, OffsetError,
-    linestring::LineStringView,
+    line_string::LineStringView,
     offsets::{rebase_offsets, validate_offsets, validate_view},
 };
 
 #[cfg(feature = "serde")]
 use super::offsets::{OffsetLengths, offsets_from_lengths};
 
-/// Computer-friendly MultiString
+/// Computer-friendly MultiLineString
 #[derive(Debug, Clone, PartialEq)]
 pub struct MultiLineString<T: Coord> {
     /// All coordinates of all LineStrings
@@ -243,12 +243,12 @@ impl<'a, T: Coord> MultiLineStringView<'a, T> {
     /// ```
     /// use flatgeom::MultiLineStringView;
     /// let points = [[1, 2], [3, 4]];
-    /// let mut paths = MultiLineStringView::try_compact_paths(&points, &[])?;
+    /// let mut paths = MultiLineStringView::try_iter_compact_paths(&points, &[])?;
     /// assert_eq!(paths.next(), Some(&points[..]));
     /// assert_eq!(paths.next(), None);
     /// # Ok::<(), flatgeom::OffsetError>(())
     /// ```
-    pub fn try_compact_paths(
+    pub fn try_iter_compact_paths(
         coords: &'a [T],
         offsets: &'a [u32],
     ) -> Result<impl ExactSizeIterator<Item = &'a [T]> + 'a, OffsetError> {
@@ -265,6 +265,14 @@ impl<'a, T: Coord> MultiLineStringView<'a, T> {
                 &coords[offsets[i] as usize..offsets[i + 1] as usize]
             }
         }))
+    }
+
+    #[deprecated(since = "0.2.0", note = "renamed to `try_iter_compact_paths`")]
+    pub fn try_compact_paths(
+        coords: &'a [T],
+        offsets: &'a [u32],
+    ) -> Result<impl ExactSizeIterator<Item = &'a [T]> + 'a, OffsetError> {
+        Self::try_iter_compact_paths(coords, offsets)
     }
 
     /// Checks non-decreasing absolute offsets within the parent buffers.
@@ -421,7 +429,7 @@ impl<'a, T: Coord> ExactSizeIterator for Iter<'a, T> {}
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::geometry::linestring::LineStringRef;
+    use crate::geometry::line_string::LineStringRef;
     use alloc::vec;
     use alloc::vec::Vec;
 

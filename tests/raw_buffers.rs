@@ -247,7 +247,7 @@ fn geo_traits_uses_absolute_offsets_in_subviews() {
 fn compact_path_boundaries() {
     use flatgeom::MultiLineStringView;
     let p = [[0, 0], [1, 2]];
-    let paths = |offsets: &'static [u32]| MultiLineStringView::try_compact_paths(&p, offsets);
+    let paths = |offsets: &'static [u32]| MultiLineStringView::try_iter_compact_paths(&p, offsets);
     assert_eq!(paths(&[]).unwrap().len(), 1);
     assert_eq!(
         paths(&[0, 0, 2]).unwrap().collect::<Vec<_>>(),
@@ -257,7 +257,7 @@ fn compact_path_boundaries() {
     assert!(paths(&[1, 2]).is_err());
     assert!(paths(&[0, 2, 1, 2]).is_err());
     assert_eq!(
-        MultiLineStringView::try_compact_paths(&p[..0], &[])
+        MultiLineStringView::try_iter_compact_paths(&p[..0], &[])
             .unwrap()
             .len(),
         0

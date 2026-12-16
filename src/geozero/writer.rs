@@ -28,7 +28,7 @@ impl<const D: usize> FlatgeomWriter<D> {
         }
     }
 
-    pub fn take_geometry(mut self) -> Option<Geometry<[f64; D]>> {
+    pub fn into_geometry(mut self) -> Option<Geometry<[f64; D]>> {
         match self.geoms.len() {
             0 => None,
             1 => Some(self.geoms.pop().unwrap()),

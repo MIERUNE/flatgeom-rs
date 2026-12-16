@@ -1,8 +1,8 @@
 #[allow(clippy::module_inception)]
 mod geometry;
 mod geometry_collection;
-mod linestring;
-mod multi_linestring;
+mod line_string;
+mod multi_line_string;
 mod multi_point;
 mod multi_polygon;
 mod offsets;
@@ -13,11 +13,11 @@ pub use geometry::{Geometry, Geometry2, Geometry3};
 pub use geometry_collection::{
     GeometryCollection, GeometryCollection2, GeometryCollection3, GeometryCollectionRef,
 };
-pub use linestring::{
+pub use line_string::{
     LineString, LineString2, LineString3, LineStringRef, LineStringView, LineStringView2,
     LineStringView3,
 };
-pub use multi_linestring::{
+pub use multi_line_string::{
     MultiLineString, MultiLineString2, MultiLineString3, MultiLineStringRef, MultiLineStringView,
     MultiLineStringView2, MultiLineStringView3,
 };
