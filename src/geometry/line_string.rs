@@ -102,15 +102,15 @@ impl<T: Coord> LineStringRef<T> for LineString<T> {
     }
 }
 
-impl<T: Coord> LineStringRef<T> for &LineString<T> {
-    fn coords(&self) -> &[T] {
-        &self.coords
-    }
-}
-
 impl<T: Coord> LineStringRef<T> for LineStringView<'_, T> {
     fn coords(&self) -> &[T] {
         self.coords
+    }
+}
+
+impl<T: Coord, R: LineStringRef<T> + ?Sized> LineStringRef<T> for &R {
+    fn coords(&self) -> &[T] {
+        (**self).coords()
     }
 }
 
@@ -163,7 +163,7 @@ impl<T: Coord> LineString<T> {
     }
 
     /// Create a new LineString by applying the given transformation to all coordinates.
-    pub fn transform<T2: Coord>(&self, f: impl Fn(&T) -> T2) -> LineString<T2> {
+    pub fn transform<T2: Coord>(&self, f: impl FnMut(&T) -> T2) -> LineString<T2> {
         LineString {
             coords: self.coords.iter().map(f).collect(),
         }

@@ -95,6 +95,12 @@ impl<T: Coord> MultiPointRef<T> for MultiPointView<'_, T> {
     }
 }
 
+impl<T: Coord, R: MultiPointRef<T> + ?Sized> MultiPointRef<T> for &R {
+    fn coords(&self) -> &[T] {
+        (**self).coords()
+    }
+}
+
 impl<'a, T: Coord> MultiPointView<'a, T> {
     pub const fn from_raw(coords: &'a [T]) -> Self {
         Self { coords }
@@ -144,7 +150,7 @@ impl<T: Coord> MultiPoint<T> {
     }
 
     /// Create a new MultiPoint by applying the given transformation to all coordinates.
-    pub fn transform<T2: Coord>(&self, f: impl Fn(&T) -> T2) -> MultiPoint<T2> {
+    pub fn transform<T2: Coord>(&self, f: impl FnMut(&T) -> T2) -> MultiPoint<T2> {
         MultiPoint {
             coords: self.coords.iter().map(f).collect(),
         }

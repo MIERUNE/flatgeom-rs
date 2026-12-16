@@ -52,15 +52,15 @@ impl<T: Coord> PointRef<T> for Point<T> {
     }
 }
 
-impl<T: Coord> PointRef<T> for &Point<T> {
-    fn coord(&self) -> &T {
-        &self.coord
-    }
-}
-
 impl<T: Coord> PointRef<T> for PointView<'_, T> {
     fn coord(&self) -> &T {
         self.coord
+    }
+}
+
+impl<T: Coord, R: PointRef<T> + ?Sized> PointRef<T> for &R {
+    fn coord(&self) -> &T {
+        (**self).coord()
     }
 }
 

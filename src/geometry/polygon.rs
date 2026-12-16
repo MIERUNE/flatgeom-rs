@@ -299,7 +299,7 @@ impl<T: Coord> Polygon<T> {
     }
 
     /// Create a new Polygon by applying the given transformation to all coordinates.
-    pub fn transform<T2: Coord>(&self, f: impl Fn(&T) -> T2) -> Polygon<T2> {
+    pub fn transform<T2: Coord>(&self, f: impl FnMut(&T) -> T2) -> Polygon<T2> {
         Polygon {
             coords: self.coords.iter().map(f).collect(),
             ring_offsets: self.ring_offsets.clone(),

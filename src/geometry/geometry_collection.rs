@@ -34,6 +34,12 @@ impl<T: Coord> GeometryCollectionRef<T> for GeometryCollection<T> {
     }
 }
 
+impl<T: Coord, R: GeometryCollectionRef<T> + ?Sized> GeometryCollectionRef<T> for &R {
+    fn as_slice(&self) -> &[Geometry<T>] {
+        (**self).as_slice()
+    }
+}
+
 impl<T: Coord> GeometryCollection<T> {
     pub const fn new() -> Self {
         Self(Vec::new())

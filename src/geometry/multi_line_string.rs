@@ -175,6 +175,15 @@ impl<T: Coord> MultiLineStringRef<T> for MultiLineStringView<'_, T> {
     }
 }
 
+impl<T: Coord, R: MultiLineStringRef<T> + ?Sized> MultiLineStringRef<T> for &R {
+    fn coord_buffer(&self) -> &[T] {
+        (**self).coord_buffer()
+    }
+    fn line_offsets(&self) -> &[u32] {
+        (**self).line_offsets()
+    }
+}
+
 #[cfg(feature = "serde")]
 impl<T> serde::Serialize for MultiLineString<T>
 where
@@ -355,7 +364,7 @@ impl<T: Coord> MultiLineString<T> {
     }
 
     /// Create a new MultiLineString by applying the given transformation to all coordinates.
-    pub fn transform<T2: Coord>(&self, f: impl Fn(&T) -> T2) -> MultiLineString<T2> {
+    pub fn transform<T2: Coord>(&self, f: impl FnMut(&T) -> T2) -> MultiLineString<T2> {
         let mut out = MultiLineString::new();
         self.transform_into(&mut out, f);
         out

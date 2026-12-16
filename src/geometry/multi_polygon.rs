@@ -208,6 +208,18 @@ impl<T: Coord> MultiPolygonRef<T> for MultiPolygonView<'_, T> {
     }
 }
 
+impl<T: Coord, R: MultiPolygonRef<T> + ?Sized> MultiPolygonRef<T> for &R {
+    fn coord_buffer(&self) -> &[T] {
+        (**self).coord_buffer()
+    }
+    fn ring_offsets(&self) -> &[u32] {
+        (**self).ring_offsets()
+    }
+    fn polygon_offsets(&self) -> &[u32] {
+        (**self).polygon_offsets()
+    }
+}
+
 #[cfg(feature = "serde")]
 impl<T> serde::Serialize for MultiPolygon<T>
 where
@@ -528,7 +540,7 @@ impl<T: Coord> MultiPolygon<T> {
     }
 
     /// Create a new MultiPolygon by applying the given transformation to all coordinates.
-    pub fn transform<T2: Coord>(&self, f: impl Fn(&T) -> T2) -> MultiPolygon<T2> {
+    pub fn transform<T2: Coord>(&self, f: impl FnMut(&T) -> T2) -> MultiPolygon<T2> {
         MultiPolygon {
             coords: self.coords.iter().map(f).collect(),
             ring_offsets: self.ring_offsets.clone(),
