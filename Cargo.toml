@@ -11,13 +11,13 @@ exclude = ["/docs/**"]
 
 [features]
 default = ["geozero"]
+geo-types = ["geo-traits/geo-types"]
 
 [dependencies]
 num-traits = { version = "0.2.19", default-features = false }
 geo-traits = { version = "0.3", default-features = false, optional = true }
 geozero = { version = "0.15", default-features = false, optional = true }
-serde = { version = "1.0.203", features = ["derive"], optional = true }
-geo-types = { version = "0.7.19", default-features = false, optional = true }
+serde = { version = "1.0.203", default-features = false, features = ["derive", "alloc"], optional = true }
 
 [dev-dependencies]
 geo-types = { version = "0.7", features = ["serde"] }
@@ -32,4 +32,4 @@ postcard = { version = "1", features = ["alloc"] }
 
 [[example]]
 name = "postcard_bench"
-required-features = ["serde"]
+required-features = ["serde", "geozero"]

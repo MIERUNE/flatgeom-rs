@@ -60,5 +60,10 @@ assert_eq!(output.coords(), &coords);
 
 ## Cargo features
 
-`geozero` is enabled by default. `geo-traits`, `geo-types` and `serde` are
-opt-in features. For `no_std` with `alloc`, set `default-features = false`.
+`geozero` is enabled by default. `geo-traits` and `serde` are opt-in features.
+For `no_std` with `alloc`, set `default-features = false`. `serde` works in
+`no_std`, but `geozero` and `geo-traits` require `std`.
+
+The `geo-types` feature enables `geo-traits` and its `to_geo` conversions.
+To import traits such as `geo_traits::to_geo::ToGeoPoint`, add
+`geo-traits = "0.3"` to your own `Cargo.toml`.

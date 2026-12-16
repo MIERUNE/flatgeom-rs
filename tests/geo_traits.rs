@@ -1,7 +1,7 @@
 //! Verifies that flatgeom geometries flow through `geo-traits`'
 //! `to_geo` blanket helpers into `geo-types`.
 
-#![cfg(feature = "geo-traits")]
+#![cfg(feature = "geo-types")]
 
 use flatgeom::{LineString, MultiPolygon, Point, Polygon};
 use geo_traits::to_geo::{ToGeoLineString, ToGeoMultiPolygon, ToGeoPoint, ToGeoPolygon};

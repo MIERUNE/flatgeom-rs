@@ -1,13 +1,15 @@
 //! geo-traits implementations for flatgeom geometry types.
 //!
 //! Enabled via the `geo-traits` Cargo feature. Generic over coordinate
-//! dimension `N` (any `usize`):
+//! dimension `N` (`N >= 2`):
 //!
 //! - `N = 2`  → `Dimensions::Xy`
 //! - `N = 3`  → `Dimensions::Xyz`
 //! - `N = 4`  → `Dimensions::Xyzm`
-//! - other N → `Dimensions::Unknown(N)` (1D, 5D, …; useful for index
-//!   buffers, mesh topology, custom dimensions, etc.)
+//! - `N >= 5` → `Dimensions::Unknown(N)`
+//!
+//! 1-D geometries (e.g. index buffers) are not supported: `N = 1` fails to
+//! compile or panics when the dimension is queried.
 //!
 //! Module layout mirrors `src/geometry/`.
 
@@ -30,7 +32,7 @@ mod polygon;
 /// geo-traits, since they don't represent geographic coordinates. The
 /// assertion fires at compile time when invoked from a `const` context
 /// (see `geom_trait_body!`).
-pub const fn dim_of<const N: usize>() -> Dimensions {
+pub(crate) const fn dim_of<const N: usize>() -> Dimensions {
     assert!(
         N >= 2,
         "flatgeom geo-traits: dimension N must be >= 2 (N = 1 is reserved for index buffers)",
