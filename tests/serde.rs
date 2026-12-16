@@ -18,6 +18,39 @@ mod tests {
     }
 
     #[test]
+    fn geometry_collection_json_preserves_the_type_field() {
+        let value = serde_json::json!({
+            "type": "GeometryCollection",
+            "geometries": [
+                {"type": "Point", "coord": [1, 2]},
+                {"type": "GeometryCollection", "geometries": []}
+            ]
+        });
+        let collection: Geometry2<i32> = serde_json::from_value(value.clone()).unwrap();
+        assert_eq!(serde_json::to_value(collection).unwrap(), value);
+    }
+
+    #[test]
+    fn geometry_enum_roundtrips_through_postcard() {
+        let geometries = vec![
+            Geometry2::Point(Point2::new([1, 2])),
+            Geometry2::MultiPoint(MultiPoint2::new()),
+            Geometry2::LineString(LineString2::new()),
+            Geometry2::MultiLineString(MultiLineString2::new()),
+            Geometry2::Polygon(Polygon2::new()),
+            Geometry2::MultiPolygon(MultiPolygon2::new()),
+            Geometry2::GeometryCollection(vec![].into()),
+        ];
+        let geom = Geometry2::GeometryCollection(geometries.into());
+        let bytes = postcard::to_allocvec(&geom).unwrap();
+        let result: Geometry2<i32> = postcard::from_bytes(&bytes).unwrap();
+        assert_eq!(
+            serde_json::to_value(result).unwrap(),
+            serde_json::to_value(geom).unwrap()
+        );
+    }
+
+    #[test]
     fn test_serde_serialize_deserialize() {
         let m = MyStruct {
             mpoly: Default::default(),
