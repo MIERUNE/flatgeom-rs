@@ -516,17 +516,23 @@ impl<T: Coord> MultiPolygon<T> {
     }
 
     /// Adds an interior ring to the last polygon.
+    /// If there is no polygon or the last polygon has no rings, inserts an empty exterior.
     /// Panics if a coordinate or ring offset would exceed `u32::MAX`.
     pub fn push_interior<I: IntoIterator<Item = T>>(&mut self, iter: I) {
+        let needs_exterior = self
+            .polygon_offsets
+            .last_chunk::<2>()
+            .is_none_or(|[start, end]| start == end);
+        let end = self.next_ring_offset(if needs_exterior { 2 } else { 1 });
+        let boundary = self.ring_offsets.len();
+        self.push_ring(iter);
+        if needs_exterior {
+            self.ring_offsets
+                .insert(boundary, self.ring_offsets[boundary - 1]);
+        }
         if self.is_empty() {
-            let end = self.next_ring_offset(2);
-            self.push_ring(iter);
-            // Insert the missing empty exterior before the new interior.
-            self.ring_offsets.insert(1, 0);
             self.polygon_offsets.push(end);
         } else {
-            let end = self.next_ring_offset(1);
-            self.push_ring(iter);
             *self.polygon_offsets.last_mut().unwrap() = end;
         }
     }
@@ -773,6 +779,16 @@ mod tests {
         mpoly.clear();
         assert_eq!(mpoly.len(), 0);
         assert!(mpoly.is_empty());
+    }
+
+    #[test]
+    fn interior_after_empty_polygon_inserts_an_empty_exterior() {
+        let mut polygons = MultiPolygon::new();
+        polygons.push_exterior([0, 1, 2]);
+        polygons.push(&Polygon::new());
+        polygons.push_interior([3, 4, 5]);
+        assert_eq!(polygons.polygon_offsets(), &[0, 1, 3]);
+        assert_eq!(polygons.ring_offsets(), &[0, 3, 3, 6]);
     }
 
     #[test]

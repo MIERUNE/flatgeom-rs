@@ -59,12 +59,17 @@ pub trait LineStringRef<T: Coord> {
     {
         self.coords().iter().cloned()
     }
-    fn iter_closed<'a>(&'a self) -> impl Iterator<Item = T> + 'a
+    /// Repeats the first vertex only if the ring is open.
+    fn iter_closed<'a>(&'a self) -> impl ExactSizeIterator<Item = T> + 'a
     where
         T: 'a,
     {
-        let s = self.coords();
-        s.iter().cloned().chain(s.first().cloned())
+        let slice = self.coords();
+        Iter {
+            slice,
+            pos: 0,
+            close: slice.first() != slice.last(),
+        }
     }
     /// Returns true if this ring is counter-clockwise.
     fn is_ccw(&self) -> bool
@@ -186,25 +191,30 @@ impl<T: Coord> LineString<T> {
         self.coords.reverse();
     }
 
-    /// Reverses the winding order of the coordinates in the ring, preserving the first coordinate.
+    /// Reverses the ring's winding, keeping the first vertex and any closing vertex in place.
     pub fn reverse_ring(&mut self) {
         let len = self.coords.len();
         if len > 1 {
-            for i in 1..len.div_ceil(2) {
-                self.coords.swap(i, len - i);
-            }
+            let end = len - usize::from(self.coords.first() == self.coords.last());
+            self.coords[1..end].reverse();
         }
     }
 }
 
 fn signed_ring_area<T: Coord2d>(coords: &[T]) -> f64 {
-    if coords.is_empty() {
+    let [origin, second, rest @ ..] = coords else {
         return 0.0;
-    }
+    };
+    // Translate to the first vertex to avoid cancellation at large coordinates.
+    let (x0, y0) = origin.xy();
+    let relative = |c: &T| {
+        let (x, y) = c.xy();
+        (x - x0, y - y0)
+    };
     let mut area = 0.0;
-    let mut prev = coords[0].xy();
-    for coord in coords.iter().skip(1).chain(coords.first()) {
-        let xy = coord.xy();
+    let mut prev = relative(second);
+    for coord in rest {
+        let xy = relative(coord);
         area += (prev.0 * xy.1) - (prev.1 * xy.0);
         prev = xy;
     }
@@ -240,17 +250,24 @@ impl<'a, T: Coord> Iterator for Iter<'a, T> {
     type Item = T;
 
     fn next(&mut self) -> Option<Self::Item> {
-        let v = if self.pos < self.slice.len() {
-            Some(self.slice[self.pos])
-        } else if self.close && !self.slice.is_empty() && self.pos == self.slice.len() {
+        if let Some(&coord) = self.slice.get(self.pos) {
+            self.pos += 1;
+            Some(coord)
+        } else if self.close {
+            self.close = false;
             Some(self.slice[0])
         } else {
             None
-        };
-        self.pos += 1;
-        v
+        }
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        let remaining = self.slice.len() - self.pos + usize::from(self.close);
+        (remaining, Some(remaining))
     }
 }
+
+impl<T: Coord> ExactSizeIterator for Iter<'_, T> {}
 
 #[cfg(test)]
 mod tests {
@@ -298,6 +315,26 @@ mod tests {
     fn test_line_empty_iter_closed() {
         let line: LineString2 = LineString2::new();
         assert_eq!(line.iter_closed().count(), 0);
+    }
+
+    #[test]
+    fn explicit_ring_closure_survives_iteration_and_reversal() {
+        let mut line = LineString::from_raw(vec![1, 2, 3, 1]);
+        assert!(line.iter_closed().eq([1, 2, 3, 1]));
+        line.reverse_ring();
+        assert_eq!(line.coords(), &[1, 3, 2, 1]);
+    }
+
+    #[test]
+    fn small_ring_far_from_origin_keeps_its_winding() {
+        let (x, y) = (15_500_000., 4_250_000.);
+        let d = 0.01;
+        let mut square =
+            LineString2::from_raw(vec![[x, y], [x + d, y], [x + d, y + d], [x, y + d]]);
+        assert!((square.signed_ring_area() - d * d).abs() < 1e-10);
+        assert!(square.is_ccw());
+        square.reverse_ring();
+        assert!(square.is_cw());
     }
 
     #[test]
