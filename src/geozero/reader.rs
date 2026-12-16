@@ -3,28 +3,43 @@ use crate::geometry::{
     MultiLineStringRef, MultiPoint, MultiPointRef, MultiPolygon, MultiPolygonRef, Point, PointRef,
     Polygon, PolygonRef,
 };
+use geozero::error::Result;
+use geozero::{CoordDimensions, GeomProcessor, GeozeroGeometry};
 
-use geozero::{GeomProcessor, GeozeroGeometry};
+macro_rules! impl_geozero {
+    ($geometry:ident, $process:ident) => {
+        impl<const D: usize> GeozeroGeometry for $geometry<[f64; D]> {
+            fn dims(&self) -> CoordDimensions {
+                super::dimensions::<D>()
+            }
 
-impl<const D: usize> GeozeroGeometry for Geometry<[f64; D]> {
-    fn process_geom<P: GeomProcessor>(&self, processor: &mut P) -> geozero::error::Result<()> {
-        process_geometry(self, processor, 0)
-    }
+            fn process_geom<P: GeomProcessor>(&self, processor: &mut P) -> Result<()> {
+                $process(self, processor, 0)
+            }
+        }
+    };
 }
 
-fn process_geometry<const D: usize, P: geozero::GeomProcessor>(
+impl_geozero!(Geometry, process_geometry);
+impl_geozero!(Point, process_point);
+impl_geozero!(MultiPoint, process_multipoint);
+impl_geozero!(LineString, process_linestring);
+impl_geozero!(MultiLineString, process_multilinestring);
+impl_geozero!(Polygon, process_polygon);
+impl_geozero!(MultiPolygon, process_multipolygon);
+
+fn process_geometry<const D: usize>(
     geom: &Geometry<[f64; D]>,
-    processor: &mut P,
+    processor: &mut impl GeomProcessor,
     idx: usize,
-) -> Result<(), geozero::error::GeozeroError> {
+) -> Result<()> {
     match geom {
         Geometry::GeometryCollection(gc) => {
             processor.geometrycollection_begin(gc.len(), idx)?;
-            for (geom_idx, geom) in gc.0.iter().enumerate() {
-                process_geometry(geom, processor, geom_idx)?; // FIXME: idx
+            for (geom_idx, geom) in gc.iter().enumerate() {
+                process_geometry(geom, processor, geom_idx)?;
             }
-            processor.geometrycollection_end(idx)?;
-            Ok(())
+            processor.geometrycollection_end(idx)
         }
         Geometry::Point(geom) => process_point(geom, processor, idx),
         Geometry::MultiPoint(geom) => process_multipoint(geom, processor, idx),
@@ -35,213 +50,105 @@ fn process_geometry<const D: usize, P: geozero::GeomProcessor>(
     }
 }
 
-impl<const D: usize> geozero::GeozeroGeometry for Point<[f64; D]> {
-    fn process_geom<P: geozero::GeomProcessor>(
-        &self,
-        processor: &mut P,
-    ) -> geozero::error::Result<()> {
-        process_point(self, processor, 0)
-    }
-}
-
-fn process_point<const D: usize, P: geozero::GeomProcessor>(
-    geom: &Point<[f64; D]>,
-    processor: &mut P,
+fn process_coord<const D: usize>(
+    coord: &[f64; D],
+    processor: &mut impl GeomProcessor,
     idx: usize,
-) -> Result<(), geozero::error::GeozeroError> {
-    processor.point_begin(idx)?;
-    let coord = geom.coord();
-    if processor.multi_dim() && D >= 3 {
-        processor.coordinate(coord[0], coord[1], Some(coord[2]), None, None, None, 0)?;
+) -> Result<()> {
+    if D >= 3 && processor.multi_dim() {
+        let dims = processor.dimensions();
+        let z = dims.z.then_some(coord[2]);
+        let m = (dims.m && D >= 4).then(|| coord[3]);
+        processor.coordinate(coord[0], coord[1], z, m, None, None, idx)
     } else {
-        processor.xy(coord[0], coord[1], 0)?;
-    }
-    processor.point_end(idx)?;
-    Ok(())
-}
-
-impl<const D: usize> geozero::GeozeroGeometry for MultiPoint<[f64; D]> {
-    fn process_geom<P: geozero::GeomProcessor>(
-        &self,
-        processor: &mut P,
-    ) -> geozero::error::Result<()> {
-        process_multipoint(self, processor, 0)
+        processor.xy(coord[0], coord[1], idx)
     }
 }
 
-fn process_multipoint<const D: usize, P: geozero::GeomProcessor>(
+fn process_point<const D: usize>(
+    geom: &Point<[f64; D]>,
+    processor: &mut impl GeomProcessor,
+    idx: usize,
+) -> Result<()> {
+    processor.point_begin(idx)?;
+    process_coord(geom.coord(), processor, 0)?;
+    processor.point_end(idx)
+}
+
+fn process_multipoint<const D: usize>(
     geom: &MultiPoint<[f64; D]>,
-    processor: &mut P,
+    processor: &mut impl GeomProcessor,
     idx: usize,
-) -> Result<(), geozero::error::GeozeroError> {
+) -> Result<()> {
     processor.multipoint_begin(geom.len(), idx)?;
-    for (coord_idx, coord) in geom.iter().enumerate() {
-        if processor.multi_dim() && D >= 3 {
-            processor.coordinate(
-                coord[0],
-                coord[1],
-                Some(coord[2]),
-                None,
-                None,
-                None,
-                coord_idx,
-            )?;
-        } else {
-            processor.xy(coord[0], coord[1], coord_idx)?;
-        }
+    for (i, coord) in geom.coords().iter().enumerate() {
+        process_coord(coord, processor, i)?;
     }
-    processor.multipoint_end(idx)?;
-    Ok(())
+    processor.multipoint_end(idx)
 }
 
-impl<const D: usize> geozero::GeozeroGeometry for LineString<[f64; D]> {
-    fn process_geom<P: geozero::GeomProcessor>(
-        &self,
-        processor: &mut P,
-    ) -> geozero::error::Result<()> {
-        process_linestring(self, processor, 0)
+fn process_path<const D: usize>(
+    coords: impl ExactSizeIterator<Item = [f64; D]>,
+    processor: &mut impl GeomProcessor,
+    tagged: bool,
+    idx: usize,
+) -> Result<()> {
+    processor.linestring_begin(tagged, coords.len(), idx)?;
+    for (i, coord) in coords.enumerate() {
+        process_coord(&coord, processor, i)?;
     }
+    processor.linestring_end(tagged, idx)
 }
 
-fn process_linestring<const D: usize, P: geozero::GeomProcessor>(
+fn process_linestring<const D: usize>(
     geom: &LineString<[f64; D]>,
-    processor: &mut P,
+    processor: &mut impl GeomProcessor,
     idx: usize,
-) -> Result<(), geozero::error::GeozeroError> {
-    processor.linestring_begin(true, geom.len(), idx)?;
-    for (coord_idx, coord) in geom.iter().enumerate() {
-        if processor.multi_dim() && D >= 3 {
-            processor.coordinate(
-                coord[0],
-                coord[1],
-                Some(coord[2]),
-                None,
-                None,
-                None,
-                coord_idx,
-            )?;
-        } else {
-            processor.xy(coord[0], coord[1], coord_idx)?;
-        }
-    }
-    processor.linestring_end(true, idx)?;
-    Ok(())
+) -> Result<()> {
+    process_path(geom.coords().iter().copied(), processor, true, idx)
 }
 
-impl<const D: usize> geozero::GeozeroGeometry for MultiLineString<[f64; D]> {
-    fn process_geom<P: geozero::GeomProcessor>(
-        &self,
-        processor: &mut P,
-    ) -> geozero::error::Result<()> {
-        process_multilinestring(self, processor, 0)
-    }
-}
-
-fn process_multilinestring<const D: usize, P: geozero::GeomProcessor>(
+fn process_multilinestring<const D: usize>(
     geom: &MultiLineString<[f64; D]>,
-    processor: &mut P,
+    processor: &mut impl GeomProcessor,
     idx: usize,
-) -> Result<(), geozero::error::GeozeroError> {
+) -> Result<()> {
     processor.multilinestring_begin(geom.len(), idx)?;
-    for (ls_idx, ls) in geom.iter().enumerate() {
-        processor.linestring_begin(false, ls.len(), ls_idx)?;
-        for (coord_idx, coord) in ls.iter().enumerate() {
-            if processor.multi_dim() && D >= 3 {
-                processor.coordinate(
-                    coord[0],
-                    coord[1],
-                    Some(coord[2]),
-                    None,
-                    None,
-                    None,
-                    coord_idx,
-                )?;
-            } else {
-                processor.xy(coord[0], coord[1], coord_idx)?;
-            }
-        }
-        processor.linestring_end(false, ls_idx)?;
+    for (i, coords) in geom.iter_paths().enumerate() {
+        process_path(coords.iter().copied(), processor, false, i)?;
     }
-    processor.multilinestring_end(idx)?;
-    Ok(())
+    processor.multilinestring_end(idx)
 }
 
-impl<const D: usize> geozero::GeozeroGeometry for Polygon<[f64; D]> {
-    fn process_geom<P: geozero::GeomProcessor>(
-        &self,
-        processor: &mut P,
-    ) -> geozero::error::Result<()> {
-        process_polygon(self, processor, 0)
+fn process_rings<const D: usize>(
+    geom: &impl PolygonRef<[f64; D]>,
+    processor: &mut impl GeomProcessor,
+    tagged: bool,
+    idx: usize,
+) -> Result<()> {
+    processor.polygon_begin(tagged, geom.len(), idx)?;
+    for (i, ring) in geom.rings().enumerate() {
+        process_path(ring.iter_closed(), processor, false, i)?;
     }
+    processor.polygon_end(tagged, idx)
 }
 
-fn process_polygon<const D: usize, P: geozero::GeomProcessor>(
+fn process_polygon<const D: usize>(
     geom: &Polygon<[f64; D]>,
-    processor: &mut P,
+    processor: &mut impl GeomProcessor,
     idx: usize,
-) -> Result<(), geozero::error::GeozeroError> {
-    processor.polygon_begin(true, geom.len(), idx)?;
-    for (ls_idx, ls) in geom.rings().enumerate() {
-        processor.linestring_begin(false, ls.len(), ls_idx)?;
-        for (coord_idx, coord) in ls.iter_closed().enumerate() {
-            if processor.multi_dim() && D >= 3 {
-                processor.coordinate(
-                    coord[0],
-                    coord[1],
-                    Some(coord[2]),
-                    None,
-                    None,
-                    None,
-                    coord_idx,
-                )?;
-            } else {
-                processor.xy(coord[0], coord[1], coord_idx)?;
-            }
-        }
-        processor.linestring_end(false, ls_idx)?;
-    }
-    processor.polygon_end(true, idx)?;
-    Ok(())
+) -> Result<()> {
+    process_rings(geom, processor, true, idx)
 }
 
-impl<const D: usize> geozero::GeozeroGeometry for MultiPolygon<[f64; D]> {
-    fn process_geom<P: geozero::GeomProcessor>(
-        &self,
-        processor: &mut P,
-    ) -> geozero::error::Result<()> {
-        process_multipolygon(self, processor, 0)
-    }
-}
-
-fn process_multipolygon<const D: usize, P: geozero::GeomProcessor>(
+fn process_multipolygon<const D: usize>(
     geom: &MultiPolygon<[f64; D]>,
-    processor: &mut P,
+    processor: &mut impl GeomProcessor,
     idx: usize,
-) -> Result<(), geozero::error::GeozeroError> {
+) -> Result<()> {
     processor.multipolygon_begin(geom.len(), idx)?;
-    for (poly_idx, poly) in geom.iter().enumerate() {
-        processor.polygon_begin(false, poly.len(), poly_idx)?;
-        for (ls_idx, ls) in poly.rings().enumerate() {
-            processor.linestring_begin(false, ls.len(), ls_idx)?;
-            for (coord_idx, coord) in ls.iter_closed().enumerate() {
-                if processor.multi_dim() && D >= 3 {
-                    processor.coordinate(
-                        coord[0],
-                        coord[1],
-                        Some(coord[2]),
-                        None,
-                        None,
-                        None,
-                        coord_idx,
-                    )?;
-                } else {
-                    processor.xy(coord[0], coord[1], coord_idx)?;
-                }
-            }
-            processor.linestring_end(false, ls_idx)?;
-        }
-        processor.polygon_end(false, poly_idx)?;
+    for (i, polygon) in geom.iter().enumerate() {
+        process_rings(&polygon, processor, false, i)?;
     }
-    processor.multipolygon_end(idx)?;
-    Ok(())
+    processor.multipolygon_end(idx)
 }

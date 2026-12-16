@@ -1,11 +1,11 @@
 use alloc::vec::Vec;
 
-use geozero::GeomProcessor;
 use geozero::error::Result;
+use geozero::{CoordDimensions, GeomProcessor};
 
 use crate::{
-    Geometry, GeometryCollection, LineString, MultiLineString, MultiPoint, MultiPolygon, Point,
-    Polygon,
+    Geometry, GeometryCollection, LineString, MultiLineString, MultiPoint, MultiPolygon,
+    MultiPolygonRef, Point, Polygon,
 };
 
 pub struct FlatgeomWriter<const D: usize> {
@@ -93,8 +93,8 @@ impl<const D: usize> FlatgeomWriter<D> {
 }
 
 impl<const D: usize> GeomProcessor for FlatgeomWriter<D> {
-    fn multi_dim(&self) -> bool {
-        D >= 3
+    fn dimensions(&self) -> CoordDimensions {
+        super::dimensions::<D>()
     }
 
     fn xy(&mut self, x: f64, y: f64, _idx: usize) -> Result<()> {
@@ -110,7 +110,7 @@ impl<const D: usize> GeomProcessor for FlatgeomWriter<D> {
         x: f64,
         y: f64,
         z: Option<f64>,
-        _m: Option<f64>,
+        m: Option<f64>,
         _t: Option<f64>,
         _tm: Option<u64>,
         _idx: usize,
@@ -118,10 +118,11 @@ impl<const D: usize> GeomProcessor for FlatgeomWriter<D> {
         let mut coord = [0.; D];
         coord[0] = x;
         coord[1] = y;
-        if D >= 3
-            && let Some(z) = z
-        {
-            coord[2] = z;
+        if D >= 3 {
+            coord[2] = z.unwrap_or_default();
+        }
+        if D >= 4 {
+            coord[3] = m.unwrap_or_default();
         }
         self.coords.push(coord);
         Ok(())
@@ -202,9 +203,14 @@ impl<const D: usize> GeomProcessor for FlatgeomWriter<D> {
         Ok(())
     }
 
-    fn polygon_end(&mut self, tagged: bool, _idx: usize) -> Result<()> {
+    fn polygon_end(&mut self, tagged: bool, idx: usize) -> Result<()> {
         if tagged {
             self.finish_geometry();
+        } else if let Some(Geometry::MultiPolygon(multi)) = &mut self.current
+            && multi.len() == idx
+        {
+            // No exterior ring was emitted to start this polygon.
+            multi.push(&Polygon::new());
         }
         Ok(())
     }

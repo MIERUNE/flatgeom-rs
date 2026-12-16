@@ -8,7 +8,82 @@ use flatgeom::{
     Polygon3, PolygonRef, geozero::ToFlatgeom,
 };
 
-use geozero::ToGeo;
+use geozero::{GeomProcessor, GeozeroGeometry, ToGeo};
+
+#[test]
+fn ring_sizes_include_exactly_one_closing_vertex() {
+    #[derive(Default)]
+    struct Rings(Vec<(usize, usize)>);
+
+    impl GeomProcessor for Rings {
+        fn linestring_begin(
+            &mut self,
+            _: bool,
+            size: usize,
+            _: usize,
+        ) -> geozero::error::Result<()> {
+            self.0.push((size, 0));
+            Ok(())
+        }
+
+        fn xy(&mut self, _: f64, _: f64, _: usize) -> geozero::error::Result<()> {
+            self.0.last_mut().unwrap().1 += 1;
+            Ok(())
+        }
+    }
+
+    let (a, b, c) = ([0., 0.], [1., 0.], [0., 1.]);
+    let polygon = Polygon2::from_raw(vec![a, b, c, a, b, c, a], vec![0, 3, 7, 7]);
+    let mut multi = MultiPolygon2::new();
+    multi.push(&polygon);
+    let mut rings = Rings::default();
+    polygon.process_geom(&mut rings).unwrap();
+    multi.process_geom(&mut rings).unwrap();
+    assert_eq!(rings.0, [(4, 4), (4, 4), (0, 0)].repeat(2));
+}
+
+#[test]
+fn multipolygon_keeps_empty_polygons() {
+    let mut multi = MultiPolygon2::new();
+    multi.push(&Polygon2::new());
+    multi.push_exterior([[0., 0.], [1., 0.], [0., 1.]]);
+    multi.push(&Polygon2::new());
+    let Geometry2::MultiPolygon(result) = multi.to_flatgeom().unwrap() else {
+        panic!("expected MultiPolygon");
+    };
+    assert_eq!(result, multi);
+}
+
+#[test]
+fn xyzm_output_respects_requested_dimensions() {
+    use geozero::{CoordDimensions, ToWkt};
+
+    let point = flatgeom::Point::new([1., 2., 3., 4.]);
+    for (dims, expected) in [
+        (CoordDimensions::xy(), "POINT(1 2)"),
+        (CoordDimensions::xyz(), "POINT(1 2 3)"),
+        (CoordDimensions::xym(), "POINT(1 2 4)"),
+        (CoordDimensions::xyzm(), "POINT(1 2 3 4)"),
+    ] {
+        assert_eq!(point.to_wkt_ndim(dims).unwrap(), expected);
+    }
+}
+
+#[test]
+fn xyzm_roundtrip() {
+    use flatgeom::{Geometry, Point};
+
+    let coord = [1., 2., 3., 4.];
+    let point = Point::new(coord);
+    assert!(point.dims().z && point.dims().m);
+    assert!(!Point2::new([1., 2.]).dims().z);
+    let geom = Geometry::Point(point);
+    assert!(geom.dims().z && geom.dims().m);
+    let Geometry::<[f64; 4]>::Point(result) = geom.to_flatgeom().unwrap() else {
+        panic!("expected Point");
+    };
+    assert_eq!(result.coord(), &coord);
+}
 
 #[test]
 fn multipolygon() {
