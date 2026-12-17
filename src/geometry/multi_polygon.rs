@@ -57,6 +57,8 @@ pub type MultiPolygonView3<'a, C = f64> = MultiPolygonView<'a, [C; 3]>;
 
 /// Read-only abstraction over [`MultiPolygon`] and [`MultiPolygonView`].
 pub trait MultiPolygonRef<T: Coord> {
+    super::bounds::bounds_methods!(self, self.coords());
+
     /// Replace the output with transformed coordinates, reusing its buffers.
     fn transform_into<U: Coord>(&self, out: &mut MultiPolygon<U>, f: impl FnMut(&T) -> U) {
         out.clear();

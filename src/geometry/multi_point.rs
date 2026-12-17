@@ -40,6 +40,8 @@ pub type MultiPointView3<'a, C = f64> = MultiPointView<'a, [C; 3]>;
 
 /// Read-only abstraction over [`MultiPoint`] and [`MultiPointView`].
 pub trait MultiPointRef<T: Coord> {
+    super::bounds::bounds_methods!(self, self.coords());
+
     /// Replace the output with transformed coordinates, reusing its buffers.
     fn transform_into<U: Coord>(&self, out: &mut MultiPoint<U>, f: impl FnMut(&T) -> U) {
         out.clear();

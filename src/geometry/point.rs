@@ -43,6 +43,8 @@ pub type PointView3<'a, C = f64> = PointView<'a, [C; 3]>;
 
 /// Read-only abstraction over [`Point`] and [`PointView`].
 pub trait PointRef<T: Coord> {
+    super::bounds::bounds_methods!(self, core::slice::from_ref(self.coord()));
+
     fn coord(&self) -> &T;
 }
 

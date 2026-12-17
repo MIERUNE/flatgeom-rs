@@ -43,6 +43,8 @@ fn is_closed<T: Coord>(coords: &[T]) -> bool {
 
 /// Read-only abstraction over [`LineString`] and [`LineStringView`].
 pub trait LineStringRef<T: Coord> {
+    super::bounds::bounds_methods!(self, self.coords());
+
     /// Replace the output with transformed coordinates, reusing its buffers.
     fn transform_into<U: Coord>(&self, out: &mut LineString<U>, f: impl FnMut(&T) -> U) {
         out.clear();

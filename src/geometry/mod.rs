@@ -1,3 +1,4 @@
+mod bounds;
 #[allow(clippy::module_inception)]
 mod geometry;
 mod geometry_collection;

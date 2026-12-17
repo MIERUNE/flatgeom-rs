@@ -46,6 +46,8 @@ pub type MultiLineStringView3<'a, C = f64> = MultiLineStringView<'a, [C; 3]>;
 
 /// Read-only abstraction over [`MultiLineString`] and [`MultiLineStringView`].
 pub trait MultiLineStringRef<T: Coord> {
+    super::bounds::bounds_methods!(self, self.coords());
+
     /// Full parent buffer, indexed by absolute offsets. Use `coords()` for just this geometry.
     fn coord_buffer(&self) -> &[T];
     fn line_offsets(&self) -> &[u32];

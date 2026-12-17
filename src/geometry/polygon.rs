@@ -106,6 +106,8 @@ pub type PolygonView3<'a, C = f64> = PolygonView<'a, [C; 3]>;
 /// holds whether `ring_offsets` are zero-based (owned `Polygon`) or absolute
 /// into a parent buffer (`PolygonView` from `MultiPolygon`).
 pub trait PolygonRef<T: Coord> {
+    super::bounds::bounds_methods!(self, self.coords());
+
     /// Replace the output with transformed coordinates, reusing its buffers.
     fn transform_into<U: Coord>(&self, out: &mut Polygon<U>, f: impl FnMut(&T) -> U) {
         out.clear();
