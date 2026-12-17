@@ -148,8 +148,29 @@ impl<T: Coord> LineString<T> {
         Self { coords: Vec::new() }
     }
 
+    /// Creates an empty line with space for at least `coords` coordinates.
+    pub fn with_capacity(coords: usize) -> Self {
+        Self::from_raw(Vec::with_capacity(coords))
+    }
+
+    /// Reserves space for at least `additional` more coordinates.
+    pub fn reserve(&mut self, additional: usize) {
+        self.coords.reserve(additional);
+    }
+
+    /// Takes ownership of a coordinate buffer.
     pub fn from_raw(coords: Vec<T>) -> Self {
         Self { coords }
+    }
+
+    /// Returns the coordinate buffer without copying it.
+    pub fn into_raw(self) -> Vec<T> {
+        self.coords
+    }
+
+    /// Borrows the coordinates for in-place editing.
+    pub fn coords_mut(&mut self) -> &mut [T] {
+        &mut self.coords
     }
 
     /// Appends a point to the LineString.

@@ -1,10 +1,9 @@
-use alloc::vec;
 use alloc::vec::Vec;
 use core::ops::Range;
 
 use super::{
     Coord, OffsetError,
-    offsets::{extend_ring_dedup_closing, validate_offsets, validate_view},
+    offsets::{extend_ring_dedup_closing, offsets_with_capacity, validate_offsets, validate_view},
     polygon::{Polygon, PolygonRef, PolygonView},
 };
 
@@ -427,16 +426,59 @@ impl<T: Coord> Default for MultiPolygon<T> {
 impl<T: Coord> MultiPolygon<T> {
     /// Creates an empty MultiPolygon.
     pub fn new() -> Self {
+        Self::with_capacity(0, 0, 0)
+    }
+
+    /// Creates an empty MultiPolygon with space for the given total numbers
+    /// of coordinates, rings (including exteriors), and polygons.
+    ///
+    /// ```
+    /// use flatgeom::MultiPolygon;
+    ///
+    /// let mut shapes = MultiPolygon::with_capacity(6, 2, 1);
+    /// shapes.push_exterior([[0, 0], [6, 0], [0, 6]]);
+    /// shapes.push_interior([[1, 1], [1, 2], [2, 1]]);
+    /// shapes.coords_mut()[1] = [7, 0];
+    ///
+    /// let (coords, rings, polygons) = shapes.into_raw();
+    /// assert_eq!(coords[1], [7, 0]);
+    /// assert_eq!(rings, [0, 3, 6]);
+    /// assert_eq!(polygons, [0, 2]);
+    /// ```
+    pub fn with_capacity(coords: usize, rings: usize, polygons: usize) -> Self {
         Self {
-            coords: Vec::new(),
-            ring_offsets: vec![0],
-            polygon_offsets: vec![0],
+            coords: Vec::with_capacity(coords),
+            ring_offsets: offsets_with_capacity(rings),
+            polygon_offsets: offsets_with_capacity(polygons),
         }
+    }
+
+    /// Reserves space for additional coordinates, rings, and polygons.
+    pub fn reserve(
+        &mut self,
+        additional_coords: usize,
+        additional_rings: usize,
+        additional_polygons: usize,
+    ) {
+        self.coords.reserve(additional_coords);
+        self.ring_offsets.reserve(additional_rings);
+        self.polygon_offsets.reserve(additional_polygons);
     }
 
     /// Create a new multipolygon from the given raw data, checking for validity.
     pub fn from_raw(coords: Vec<T>, ring_offsets: Vec<u32>, polygon_offsets: Vec<u32>) -> Self {
         Self::try_from_raw(coords, ring_offsets, polygon_offsets).unwrap_or_else(|e| panic!("{e}"))
+    }
+
+    /// Returns `(coords, ring_offsets, polygon_offsets)` without copying the buffers.
+    pub fn into_raw(self) -> (Vec<T>, Vec<u32>, Vec<u32>) {
+        (self.coords, self.ring_offsets, self.polygon_offsets)
+    }
+
+    /// Borrows all coordinates for in-place editing, keeping ring and polygon offsets fixed.
+    /// If a ring stores its closing vertex, edit both copies together.
+    pub fn coords_mut(&mut self) -> &mut [T] {
+        &mut self.coords
     }
 
     /// Takes ownership of the buffers after checking that offsets start at zero,

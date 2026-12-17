@@ -29,6 +29,13 @@ impl core::fmt::Display for OffsetError {
 
 impl core::error::Error for OffsetError {}
 
+/// Each part adds one end offset after the initial zero.
+pub(super) fn offsets_with_capacity(parts: usize) -> Vec<u32> {
+    let mut offsets = Vec::with_capacity(parts.checked_add(1).expect("offset capacity overflow"));
+    offsets.push(0);
+    offsets
+}
+
 // A view may select a range inside a larger buffer using absolute offsets.
 pub(super) fn validate_view(
     values_len: usize,

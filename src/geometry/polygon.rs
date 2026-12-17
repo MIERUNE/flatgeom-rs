@@ -1,11 +1,13 @@
 use crate::Coord2d;
-use alloc::vec;
 use alloc::vec::Vec;
 
 use super::{
     Coord, OffsetError,
     line_string::{LineStringRef, LineStringView},
-    offsets::{extend_ring_dedup_closing, rebase_offsets, validate_offsets, validate_view},
+    offsets::{
+        extend_ring_dedup_closing, offsets_with_capacity, rebase_offsets, validate_offsets,
+        validate_view,
+    },
 };
 
 #[cfg(feature = "serde")]
@@ -261,14 +263,39 @@ impl<T: Coord> Default for Polygon<T> {
 impl<T: Coord> Polygon<T> {
     /// Creates an empty Polygon.
     pub fn new() -> Self {
+        Self::with_capacity(0, 0)
+    }
+
+    /// Creates an empty polygon with space for `coords` coordinates across
+    /// `rings` rings, including the exterior.
+    pub fn with_capacity(coords: usize, rings: usize) -> Self {
         Self {
-            coords: Vec::new(),
-            ring_offsets: vec![0],
+            coords: Vec::with_capacity(coords),
+            ring_offsets: offsets_with_capacity(rings),
         }
     }
 
+    /// Reserves space for additional coordinates and rings.
+    pub fn reserve(&mut self, additional_coords: usize, additional_rings: usize) {
+        self.coords.reserve(additional_coords);
+        self.ring_offsets.reserve(additional_rings);
+    }
+
+    /// Takes ownership of the buffers. Panics if the offsets are invalid.
+    /// See [`Self::try_from_raw`] for a fallible alternative.
     pub fn from_raw(coords: Vec<T>, ring_offsets: Vec<u32>) -> Self {
         Self::try_from_raw(coords, ring_offsets).unwrap_or_else(|e| panic!("{e}"))
+    }
+
+    /// Returns `(coords, ring_offsets)` without copying the buffers.
+    pub fn into_raw(self) -> (Vec<T>, Vec<u32>) {
+        (self.coords, self.ring_offsets)
+    }
+
+    /// Borrows all coordinates for in-place editing, keeping ring offsets fixed.
+    /// If a ring stores its closing vertex, edit both copies together.
+    pub fn coords_mut(&mut self) -> &mut [T] {
+        &mut self.coords
     }
 
     /// Takes ownership of the buffers after checking that offsets start at zero,

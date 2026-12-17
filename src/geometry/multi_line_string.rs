@@ -1,11 +1,10 @@
-use alloc::vec;
 use alloc::vec::Vec;
 use core::ops::Range;
 
 use super::{
     Coord, OffsetError,
     line_string::LineStringView,
-    offsets::{rebase_offsets, validate_offsets, validate_view},
+    offsets::{offsets_with_capacity, rebase_offsets, validate_offsets, validate_view},
 };
 
 #[cfg(feature = "serde")]
@@ -324,14 +323,38 @@ impl<T: Coord> Default for MultiLineString<T> {
 impl<T: Coord> MultiLineString<T> {
     /// Creates an empty MultiLineString.
     pub fn new() -> Self {
+        Self::with_capacity(0, 0)
+    }
+
+    /// Creates an empty MultiLineString with space for `coords` coordinates
+    /// across `lines` lines. Empty lines count towards `lines`.
+    pub fn with_capacity(coords: usize, lines: usize) -> Self {
         Self {
-            coords: Vec::new(),
-            line_offsets: vec![0],
+            coords: Vec::with_capacity(coords),
+            line_offsets: offsets_with_capacity(lines),
         }
     }
 
+    /// Reserves space for additional coordinates and lines.
+    pub fn reserve(&mut self, additional_coords: usize, additional_lines: usize) {
+        self.coords.reserve(additional_coords);
+        self.line_offsets.reserve(additional_lines);
+    }
+
+    /// Takes ownership of the buffers. Panics if the offsets are invalid.
+    /// See [`Self::try_from_raw`] for a fallible alternative.
     pub fn from_raw(coords: Vec<T>, line_offsets: Vec<u32>) -> Self {
         Self::try_from_raw(coords, line_offsets).unwrap_or_else(|e| panic!("{e}"))
+    }
+
+    /// Returns `(coords, line_offsets)` without copying the buffers.
+    pub fn into_raw(self) -> (Vec<T>, Vec<u32>) {
+        (self.coords, self.line_offsets)
+    }
+
+    /// Borrows all coordinates for in-place editing, keeping line offsets fixed.
+    pub fn coords_mut(&mut self) -> &mut [T] {
+        &mut self.coords
     }
 
     /// Takes ownership of the buffers after checking that offsets start at zero,

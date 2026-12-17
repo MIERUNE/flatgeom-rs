@@ -130,8 +130,29 @@ impl<T: Coord> MultiPoint<T> {
         Self { coords: Vec::new() }
     }
 
+    /// Creates an empty MultiPoint with space for at least `points` points.
+    pub fn with_capacity(points: usize) -> Self {
+        Self::from_raw(Vec::with_capacity(points))
+    }
+
+    /// Reserves space for at least `additional` more points.
+    pub fn reserve(&mut self, additional: usize) {
+        self.coords.reserve(additional);
+    }
+
+    /// Takes ownership of a coordinate buffer.
     pub fn from_raw(coords: Vec<T>) -> Self {
         Self { coords }
+    }
+
+    /// Returns the coordinate buffer without copying it.
+    pub fn into_raw(self) -> Vec<T> {
+        self.coords
+    }
+
+    /// Borrows the coordinates for in-place editing.
+    pub fn coords_mut(&mut self) -> &mut [T] {
+        &mut self.coords
     }
 
     /// Appends a coordinate to the MultiPoint.

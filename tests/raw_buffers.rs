@@ -1,7 +1,87 @@
 use flatgeom::{
-    MultiLineString, MultiLineStringRef, MultiLineStringView, MultiPolygon, MultiPolygonRef,
-    MultiPolygonView, Polygon, PolygonRef, PolygonView,
+    LineString, LineStringRef, MultiLineString, MultiLineStringRef, MultiLineStringView,
+    MultiPoint, MultiPolygon, MultiPolygonRef, MultiPolygonView, Polygon, PolygonRef, PolygonView,
 };
+
+#[test]
+fn coordinate_buffers_can_move_between_owned_types() {
+    let mut line = LineString::with_capacity(4);
+    line.extend([[1, 2, 3], [4, 5, 6]]);
+    line.reserve(10);
+    let ptr = line.coords().as_ptr();
+    line.coords_mut()[1][2] = 7;
+    let mut points = MultiPoint::from_raw(line.into_raw());
+    points.coords_mut()[0][0] = 0;
+    points.reserve(10);
+    let coords = points.into_raw();
+    assert_eq!(coords.as_ptr(), ptr);
+    assert!(coords.capacity() >= 12);
+    assert_eq!(coords, [[0, 2, 3], [4, 5, 7]]);
+}
+
+#[test]
+fn capacities_count_parts_and_keep_the_initial_offset() {
+    assert!(LineString::<u32>::with_capacity(8).into_raw().capacity() >= 8);
+    assert!(MultiPoint::<u32>::with_capacity(8).into_raw().capacity() >= 8);
+
+    let (coords, lines) = MultiLineString::<u32>::with_capacity(12, 5).into_raw();
+    assert!(coords.is_empty() && coords.capacity() >= 12);
+    assert_eq!(lines, [0]);
+    assert!(lines.capacity() >= 6);
+
+    let (coords, rings) = Polygon::<u32>::with_capacity(12, 3).into_raw();
+    assert!(coords.is_empty() && coords.capacity() >= 12);
+    assert_eq!(rings, [0]);
+    assert!(rings.capacity() >= 4);
+
+    let (coords, rings, polygons) = MultiPolygon::<u32>::with_capacity(20, 5, 3).into_raw();
+    assert!(coords.is_empty() && coords.capacity() >= 20);
+    assert_eq!(rings, [0]);
+    assert_eq!(polygons, [0]);
+    assert!(rings.capacity() >= 6);
+    assert!(polygons.capacity() >= 4);
+}
+
+#[test]
+#[should_panic(expected = "offset capacity overflow")]
+fn offset_capacity_cannot_wrap_when_adding_the_initial_zero() {
+    let _ = Polygon::<u32>::with_capacity(0, usize::MAX);
+}
+
+#[test]
+fn reserve_is_additional_and_edits_preserve_part_boundaries() {
+    let mut lines = MultiLineString::from_raw(vec![1, 2, 3, 1], vec![0, 4, 4]);
+    lines.reserve(10, 7);
+    lines.coords_mut()[1] = 5;
+    let (coords, offsets) = lines.into_raw();
+    assert!(coords.capacity() >= 14 && offsets.capacity() >= 10);
+    assert_eq!(coords, [1, 5, 3, 1]);
+    assert_eq!(offsets, [0, 4, 4]);
+
+    let mut polygon = Polygon::from_raw(coords, offsets);
+    polygon.reserve(20, 12);
+    polygon.coords_mut()[1] = 6;
+    let (coords, rings) = polygon.into_raw();
+    assert!(coords.capacity() >= 24 && rings.capacity() >= 15);
+    assert_eq!(coords, [1, 6, 3, 1]);
+    assert_eq!(rings, [0, 4, 4]);
+
+    let mut multi = MultiPolygon::from_raw(coords, rings, vec![0, 0, 2]);
+    multi.reserve(50, 30, 9);
+    let ptrs = (
+        multi.coords().as_ptr(),
+        multi.ring_offsets().as_ptr(),
+        multi.polygon_offsets().as_ptr(),
+    );
+    multi.coords_mut()[1] = 7;
+    let (coords, rings, polygons) = multi.into_raw();
+    assert_eq!(ptrs, (coords.as_ptr(), rings.as_ptr(), polygons.as_ptr()));
+    assert!(coords.capacity() >= 54 && rings.capacity() >= 33 && polygons.capacity() >= 12);
+    assert_eq!(coords, [1, 7, 3, 1]);
+    assert_eq!(rings, [0, 4, 4]);
+    assert_eq!(polygons, [0, 0, 2]);
+    MultiPolygon::try_from_raw(coords, rings, polygons).unwrap();
+}
 
 #[test]
 fn owned_offsets_cover_the_entire_buffer() {
@@ -229,7 +309,6 @@ fn checked_views_distinguish_parent_and_selected_coordinates() {
 #[cfg(feature = "geo-traits")]
 #[test]
 fn geo_traits_uses_absolute_offsets_in_subviews() {
-    use flatgeom::LineStringRef;
     use geo_traits::{MultiLineStringTrait, PolygonTrait};
     let c = [[9, 9], [1, 2], [3, 4], [8, 8]];
     let lines = MultiLineStringView::from_raw(&c, &[1, 2, 4]);
