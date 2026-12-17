@@ -176,9 +176,63 @@ pub(super) fn offsets_from_lengths<E: serde::de::Error>(
     Ok(offsets)
 }
 
-// The cleared destination already contains its leading zero.
-pub(super) fn append_relative(out: &mut Vec<u32>, offsets: &[u32]) {
-    if let Some((&base, ends)) = offsets.split_first() {
-        out.extend(ends.iter().map(|end| end - base));
+// A view's first offset may be nonzero. Check the final end before transforming
+// any coordinates. All earlier ends fit because valid offsets are monotone.
+pub(super) fn appended_ends<'a>(
+    out: &mut Vec<u32>,
+    offsets: &'a [u32],
+) -> impl ExactSizeIterator<Item = u32> + use<'a> {
+    let (&first, ends) = offsets.split_first().expect("missing initial offset");
+    let base = *out.last().expect("missing destination offset");
+    if let Some(&last) = ends.last() {
+        base.checked_add(last - first).expect("offset exceeds u32");
+    }
+    out.reserve(ends.len());
+    ends.iter().map(move |&end| base + (end - first))
+}
+
+pub(super) fn extend_coords<T, U>(out: &mut Vec<U>, coords: &[T], f: impl FnMut(&T) -> U) {
+    extend_guarded(out, coords.iter().map(f));
+}
+
+// Keep the coordinate length consistent with the old offsets if the iterator
+// panics. The caller commits the new offsets only after this returns.
+pub(super) fn extend_guarded<U>(out: &mut Vec<U>, iter: impl IntoIterator<Item = U>) {
+    struct Rollback<'a, U> {
+        coords: &'a mut Vec<U>,
+        len: usize,
+    }
+
+    impl<U> Drop for Rollback<'_, U> {
+        fn drop(&mut self) {
+            self.coords.truncate(self.len);
+        }
+    }
+
+    let guard = Rollback {
+        len: out.len(),
+        coords: out,
+    };
+    guard.coords.extend(iter);
+    core::mem::forget(guard);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::appended_ends;
+    use alloc::vec;
+
+    #[test]
+    fn rebase_before_adding_the_destination_offset() {
+        let mut out = vec![0, u32::MAX - 1];
+        let ends = appended_ends(&mut out, &[10, 10, 11]);
+        out.extend(ends);
+        assert_eq!(out, [0, u32::MAX - 1, u32::MAX - 1, u32::MAX]);
+    }
+
+    #[test]
+    #[should_panic(expected = "offset exceeds u32")]
+    fn reject_overflow_before_iterating() {
+        let _ = appended_ends(&mut vec![0, u32::MAX], &[10, 11]);
     }
 }

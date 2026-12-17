@@ -45,7 +45,12 @@ pub trait MultiPointRef<T: Coord> {
     /// Replace the output with transformed coordinates, reusing its buffers.
     fn transform_into<U: Coord>(&self, out: &mut MultiPoint<U>, f: impl FnMut(&T) -> U) {
         out.clear();
-        out.coords.extend(self.coords().iter().map(f));
+        self.extend_transformed(out, f);
+    }
+
+    /// Append the transformed points in storage order.
+    fn extend_transformed<U: Coord>(&self, out: &mut MultiPoint<U>, f: impl FnMut(&T) -> U) {
+        super::offsets::extend_coords(&mut out.coords, self.coords(), f);
     }
 
     fn coords(&self) -> &[T];

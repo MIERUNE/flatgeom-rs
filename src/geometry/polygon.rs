@@ -110,8 +110,17 @@ pub trait PolygonRef<T: Coord> {
     /// Replace the output with transformed coordinates, reusing its buffers.
     fn transform_into<U: Coord>(&self, out: &mut Polygon<U>, f: impl FnMut(&T) -> U) {
         out.clear();
-        out.coords.extend(self.coords().iter().map(f));
-        super::offsets::append_relative(&mut out.ring_offsets, self.ring_offsets());
+        self.extend_transformed(out, f);
+    }
+
+    /// Append rings as stored, preserving empty rings and explicit closing vertices.
+    /// When `out` already has an exterior, all appended rings become interiors.
+    /// Use a `MultiPolygon` to keep separate exteriors.
+    /// Panics before mapping if the resulting coordinate count would exceed `u32::MAX`.
+    fn extend_transformed<U: Coord>(&self, out: &mut Polygon<U>, f: impl FnMut(&T) -> U) {
+        let rings = super::offsets::appended_ends(&mut out.ring_offsets, self.ring_offsets());
+        super::offsets::extend_coords(&mut out.coords, self.coords(), f);
+        out.ring_offsets.extend(rings);
     }
 
     /// Full parent buffer, indexed by absolute offsets. Use `coords()` for just this geometry.

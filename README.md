@@ -35,6 +35,30 @@ assert_eq!(output.coords(), &[[10, 10], [12, 12], [14, 14]]);
 writes just the selected line to `output`, reusing its buffers. The offsets
 in `output` start at zero.
 
+## Looking up indexed vertices
+
+`bounds_by` can compute the bounds of a polygon stored as vertex indices
+without building a second geometry. When you need the coordinates,
+`extend_transformed` writes them to the end of an existing buffer.
+
+```rust
+use flatgeom::{MultiPolygon, MultiPolygonRef};
+
+let vertices = [[1., 4., 2.], [5., 3., 1.], [2., 0., 7.]];
+let mut ids = MultiPolygon::new();
+ids.push_exterior([0u32, 1, 2]);
+let lookup = |&i: &u32| vertices[i as usize];
+let bounds = ids.bounds_by(lookup);
+assert_eq!(bounds, Some(([1., 0., 1.], [5., 4., 7.])));
+
+let mut out = MultiPolygon::new();
+ids.extend_transformed(&mut out, lookup);
+assert_eq!(out.bounds(), bounds);
+```
+
+`bounds()` returns the minimum and maximum along each axis. Both methods
+return `None` for empty input or a NaN in any output component.
+
 ## Skipping empty polygons
 
 In a `MultiPolygon`, ring offsets index coordinates and polygon offsets index

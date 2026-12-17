@@ -93,8 +93,27 @@ pub trait MultiLineStringRef<T: Coord> {
     /// ```
     fn transform_into<U: Coord>(&self, out: &mut MultiLineString<U>, f: impl FnMut(&T) -> U) {
         out.clear();
-        out.coords.extend(self.coords().iter().map(f));
-        super::offsets::append_relative(&mut out.line_offsets, self.line_offsets());
+        self.extend_transformed(out, f);
+    }
+
+    /// Append the selected lines, including empty lines, after mapping each vertex.
+    /// Panics before mapping if the resulting coordinate count would exceed `u32::MAX`.
+    ///
+    /// ```
+    /// use flatgeom::{MultiLineString, MultiLineStringRef, MultiLineStringView};
+    ///
+    /// let coords = [[-1, -1], [1, 2], [3, 4]];
+    /// let paths = MultiLineStringView::from_raw(&coords, &[1, 1, 3]);
+    /// let mut out = MultiLineString::new();
+    /// out.push_line_string([[0., 0.]]);
+    /// paths.extend_transformed(&mut out, |&[x, y]| [x as f64, y as f64]);
+    /// assert_eq!(out.line_offsets(), &[0, 1, 1, 3]);
+    /// assert_eq!(out.coords(), &[[0., 0.], [1., 2.], [3., 4.]]);
+    /// ```
+    fn extend_transformed<U: Coord>(&self, out: &mut MultiLineString<U>, f: impl FnMut(&T) -> U) {
+        let lines = super::offsets::appended_ends(&mut out.line_offsets, self.line_offsets());
+        super::offsets::extend_coords(&mut out.coords, self.coords(), f);
+        out.line_offsets.extend(lines);
     }
 
     /// Returns line vertex counts, derived as deltas of consecutive line offsets.

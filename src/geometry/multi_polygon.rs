@@ -71,13 +71,23 @@ pub trait MultiPolygonRef<T: Coord> {
     /// Replace the output with transformed coordinates, reusing its buffers.
     fn transform_into<U: Coord>(&self, out: &mut MultiPolygon<U>, f: impl FnMut(&T) -> U) {
         out.clear();
-        out.coords.extend(self.coords().iter().map(f));
+        self.extend_transformed(out, f);
+    }
+
+    /// Append the selected polygons, mapping each stored coordinate once.
+    /// Empty polygons, holes and explicit closing vertices are preserved.
+    /// Panics before mapping if the coordinate or ring count would exceed `u32::MAX`.
+    fn extend_transformed<U: Coord>(&self, out: &mut MultiPolygon<U>, f: impl FnMut(&T) -> U) {
         let polygons = self.polygon_offsets();
-        if let (Some(&first), Some(&last)) = (polygons.first(), polygons.last()) {
-            let rings = &self.ring_offsets()[first as usize..=last as usize];
-            super::offsets::append_relative(&mut out.ring_offsets, rings);
-            super::offsets::append_relative(&mut out.polygon_offsets, polygons);
+        if polygons.len() <= 1 {
+            return;
         }
+        let rings = selected_ring_offsets(self.ring_offsets(), polygons);
+        let ring_ends = super::offsets::appended_ends(&mut out.ring_offsets, rings);
+        let polygon_ends = super::offsets::appended_ends(&mut out.polygon_offsets, polygons);
+        super::offsets::extend_coords(&mut out.coords, self.coords(), f);
+        out.ring_offsets.extend(ring_ends);
+        out.polygon_offsets.extend(polygon_ends);
     }
 
     /// Full parent buffer, indexed by absolute offsets. Use `coords()` for just this geometry.

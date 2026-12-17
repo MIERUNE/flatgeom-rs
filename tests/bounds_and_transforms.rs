@@ -1,7 +1,7 @@
 use flatgeom::{
-    LineString, LineStringRef, LineStringView, MultiLineStringRef, MultiLineStringView, MultiPoint,
-    MultiPointRef, MultiPointView, MultiPolygon, MultiPolygonRef, Point, PointRef, PointView,
-    PolygonRef,
+    LineString, LineStringRef, LineStringView, MultiLineString, MultiLineStringRef,
+    MultiLineStringView, MultiPoint, MultiPointRef, MultiPointView, MultiPolygon, MultiPolygonRef,
+    Point, PointRef, PointView, Polygon, PolygonRef, PolygonView,
 };
 
 #[test]
@@ -65,4 +65,88 @@ fn empty_parts_and_unordered_components_have_no_bounds() {
     let lines = MultiLineStringView::from_raw(&points, &[1, 1, 2]);
     assert_eq!(lines.bounds(), Some(([10., 2.], [10., 2.])));
     assert_eq!(lines.slice(0..1).unwrap().bounds(), None);
+}
+
+#[test]
+fn transformed_paths_reuse_buffers_and_keep_empty_lines() {
+    let points = [[100, 100], [2, 4], [6, 8], [200, 200]];
+    let paths = MultiLineStringView::from_raw(&points, &[1, 1, 3, 3]);
+    let mut out = MultiLineString::with_capacity(5, 7);
+    out.push_line_string([[0., 0.]]);
+    let ptrs = (out.coords().as_ptr(), out.line_offsets().as_ptr());
+    let mut i = 0;
+    for _ in 0..2 {
+        paths.extend_transformed(&mut out, |&[x, y]| {
+            i += 1;
+            [x as f64 * 0.5, y as f64 * 0.5]
+        });
+    }
+    assert_eq!(i, 4);
+    assert_eq!(out.line_offsets(), &[0, 1, 1, 3, 3, 3, 5, 5]);
+    assert_eq!(
+        out.coords(),
+        &[[0., 0.], [1., 2.], [3., 4.], [1., 2.], [3., 4.]]
+    );
+    assert_eq!(ptrs, (out.coords().as_ptr(), out.line_offsets().as_ptr()));
+    paths.transform_into(&mut out, |&[x, y]| [f64::from(x), f64::from(y)]);
+    assert_eq!(out.line_offsets(), &[0, 0, 2, 2]);
+}
+
+#[test]
+fn append_rebases_both_levels_and_preserves_explicit_closure() {
+    let ids = MultiPolygon::from_raw(
+        vec![99, 0, 1, 2, 0, 1, 99],
+        vec![0, 1, 5, 5, 6, 7],
+        vec![0, 1, 1, 3, 4, 5],
+    );
+    let positions = [[0, 0, 0], [1, 0, 3], [1, 2, 1]];
+    let mut out = MultiPolygon::new();
+    out.push_exterior([[4, 4, 4], [5, 4, 4], [4, 5, 4]]);
+    ids.slice(1..4)
+        .unwrap()
+        .extend_transformed(&mut out, |&id| positions[id as usize]);
+    assert_eq!(out.polygon_offsets(), &[0, 1, 1, 3, 4]);
+    assert_eq!(out.ring_offsets(), &[0, 3, 7, 7, 8]);
+    assert_eq!(
+        out.get(2).unwrap().coords(),
+        &[positions[0], positions[1], positions[2], positions[0]]
+    );
+    let saved = out.clone();
+    ids.slice(2..2)
+        .unwrap()
+        .extend_transformed(&mut out, |_| unreachable!());
+    assert_eq!(out, saved);
+}
+
+#[test]
+fn append_maps_points_vertices_and_rings_in_order() {
+    let mut line = LineString::from_raw(vec![0]);
+    LineStringView::from_raw(&[1, 2]).extend_transformed(&mut line, |v| v * 2);
+    assert_eq!(line.coords(), &[0, 2, 4]);
+    let mut points = MultiPoint::from_raw(vec![0]);
+    MultiPoint::from_raw(vec![1, 2]).extend_transformed(&mut points, |v| v * 2);
+    assert_eq!(points.coords(), line.coords());
+
+    let mut poly = Polygon::from_raw(vec![1, 2, 3], vec![0, 3]);
+    let hole = PolygonView::from_raw(&[99, 4, 5, 4], &[1, 4]);
+    hole.extend_transformed(&mut poly, |&x| x);
+    assert_eq!(poly.ring_offsets(), &[0, 3, 6]);
+    assert_eq!(poly.coords(), &[1, 2, 3, 4, 5, 4]);
+}
+
+#[test]
+fn failed_mapping_does_not_leave_unindexed_vertices() {
+    let mut out = MultiPolygon::new();
+    out.push_exterior([3, 4, 5]);
+    let old = out.clone();
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        old.extend_transformed(&mut out, |&v| {
+            assert_ne!(v, 4);
+            v
+        });
+    }));
+    assert!(result.is_err());
+    assert_eq!(out, old);
+    old.extend_transformed(&mut out, |&v| v);
+    assert_eq!(out.ring_offsets(), &[0, 3, 6]);
 }
