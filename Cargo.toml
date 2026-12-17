@@ -12,8 +12,10 @@ exclude = ["/docs/**"]
 [features]
 default = ["geozero"]
 geo-types = ["geo-traits/geo-types"]
+serde-bytes = ["serde", "dep:bytemuck"]
 
 [dependencies]
+bytemuck = { version = "1.14", default-features = false, features = ["extern_crate_alloc", "min_const_generics"], optional = true }
 num-traits = { version = "0.2.19", default-features = false }
 geo-traits = { version = "0.3", default-features = false, optional = true }
 geozero = { version = "0.15", default-features = false, optional = true }
@@ -33,3 +35,7 @@ postcard = { version = "1", features = ["alloc"] }
 [[example]]
 name = "postcard_bench"
 required-features = ["serde", "geozero"]
+
+[[example]]
+name = "postcard_coords"
+required-features = ["serde-bytes", "geozero"]

@@ -30,6 +30,7 @@ jobs:
           rustup target add thumbv7em-none-eabihf
           cargo check --lib --no-default-features --target thumbv7em-none-eabihf
           cargo check --lib --no-default-features --features serde --target thumbv7em-none-eabihf
+          cargo check --lib --no-default-features --features serde-bytes --target thumbv7em-none-eabihf
       - name: Check documentation examples
         run: cargo test --doc --all-features
       - name: Install cargo-llvm-cov

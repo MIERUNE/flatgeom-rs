@@ -155,3 +155,81 @@ mod tests {
         assert_eq!(owned, view.to_owned());
     }
 }
+
+#[cfg(feature = "serde-bytes")]
+mod bytes {
+    use flatgeom::{MultiPolygon, MultiPolygon3, MultiPolygonRef};
+    use serde::{Deserialize, Serialize};
+
+    #[derive(Serialize, Deserialize)]
+    struct Packed(#[serde(with = "flatgeom::multi_polygon_bytes")] MultiPolygon3);
+
+    #[test]
+    fn only_the_postcard_length_prefix_changes() {
+        let coords = vec![[1., -0., 3.], [4., 5., 6.], [1., -0., 3.]];
+        let mp = MultiPolygon::from_raw(coords, vec![0, 3, 3], vec![0, 0, 2]);
+        let normal = postcard::to_allocvec(&mp).unwrap();
+        let packed = Packed(mp);
+        let bytes = postcard::to_allocvec(&packed).unwrap();
+        assert_eq!(normal[0], 3);
+        assert_eq!(bytes[0], 72);
+        assert_eq!(bytes[1..], normal[1..]);
+        assert_eq!(bytes[1..9], 1f64.to_le_bytes());
+        let decoded: Packed = postcard::from_bytes(&bytes).unwrap();
+        assert_eq!(decoded.0, packed.0);
+        assert!(decoded.0.coords()[0][1].is_sign_negative());
+        assert!(postcard::from_bytes::<Packed>(&normal).is_err());
+
+        let json = serde_json::to_string(&packed).unwrap();
+        assert_eq!(json, serde_json::to_string(&packed.0).unwrap());
+        assert_eq!(serde_json::from_str::<Packed>(&json).unwrap().0, packed.0);
+    }
+
+    #[test]
+    fn embedded_fields_preserve_boundaries_and_float_bits() {
+        #[derive(Serialize, Deserialize)]
+        struct Feature {
+            before: u8,
+            #[serde(with = "flatgeom::multi_polygon_bytes")]
+            polygons: MultiPolygon<[f64; 5]>,
+            after: u32,
+        }
+        let mut polygons = MultiPolygon::new();
+        let nan = f64::from_bits(0x7ff8_0000_0000_0042);
+        polygons.push_exterior([[1., 2., nan, 0., 0.], [2.; 5], [3.; 5], [4.; 5]]);
+        let data = postcard::to_allocvec(&Feature {
+            before: 1,
+            polygons,
+            after: 256,
+        })
+        .unwrap();
+        let result: Feature = postcard::from_bytes(&data).unwrap();
+        assert_eq!((result.before, result.after), (1, 256));
+        assert_eq!(result.polygons.coords()[0][2].to_bits(), nan.to_bits());
+        assert_eq!(result.polygons.ring_offsets(), &[0, 4]);
+        let empty = postcard::to_allocvec(&Packed(MultiPolygon::new())).unwrap();
+        assert_eq!(
+            postcard::from_bytes::<Packed>(&empty).unwrap().0,
+            MultiPolygon::new()
+        );
+    }
+
+    #[test]
+    fn rejects_invalid_byte_lengths_and_topology() {
+        for (size, topology) in [
+            (23, vec![1u32, 1, 1]),
+            (25, vec![1, 1, 1]),
+            (24, vec![1, 1, 2]),
+            (24, vec![1, 2, 1]),
+            (24, vec![u32::MAX]),
+            (24, vec![1, 2, u32::MAX, 2]),
+        ] {
+            let bytes = postcard::to_allocvec(&(vec![0u8; size], topology)).unwrap();
+            assert!(postcard::from_bytes::<Packed>(&bytes).is_err());
+        }
+        #[derive(Serialize, Deserialize)]
+        struct Zero(#[serde(with = "flatgeom::multi_polygon_bytes")] MultiPolygon<[f64; 0]>);
+        assert!(postcard::to_allocvec(&Zero(MultiPolygon::new())).is_err());
+        assert!(postcard::from_bytes::<Zero>(&[0, 1, 0]).is_err());
+    }
+}

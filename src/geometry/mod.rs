@@ -25,6 +25,8 @@ pub use multi_point::{
     MultiPoint, MultiPoint2, MultiPoint3, MultiPointRef, MultiPointView, MultiPointView2,
     MultiPointView3,
 };
+#[cfg(feature = "serde-bytes")]
+pub use multi_polygon::bytes as multi_polygon_bytes;
 pub use multi_polygon::{
     MultiPolygon, MultiPolygon2, MultiPolygon3, MultiPolygonRef, MultiPolygonView,
     MultiPolygonView2, MultiPolygonView3,

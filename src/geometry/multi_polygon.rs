@@ -10,6 +10,9 @@ use super::{
 #[cfg(feature = "serde")]
 use super::offsets::offsets_from_lengths;
 
+#[cfg(feature = "serde-bytes")]
+pub mod bytes;
+
 /// Computer-friendly MultiPolygon
 #[derive(Debug, Clone, PartialEq)]
 pub struct MultiPolygon<T: Coord> {
@@ -225,7 +228,7 @@ where
     T: Coord + serde::Serialize,
 {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serialize_multi_polygon(self, serializer)
+        serialize_multi_polygon(self, self.coords(), serializer)
     }
 }
 
@@ -235,7 +238,7 @@ where
     T: Coord + serde::Serialize,
 {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serialize_multi_polygon(self, serializer)
+        serialize_multi_polygon(self, self.coords(), serializer)
     }
 }
 
@@ -245,34 +248,33 @@ where
     T: Coord + serde::Deserialize<'de>,
 {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(serde::Deserialize)]
-        struct MultiPolygonSerde<T> {
-            coords: Vec<T>,
-            topology: Vec<u32>,
-        }
-
-        let value = MultiPolygonSerde::deserialize(deserializer)?;
-        let (ring_offsets, polygon_offsets) =
-            offsets_from_topology::<D::Error>(&value.topology, value.coords.len())?;
-        Ok(MultiPolygon::from_raw_unchecked(
-            value.coords,
-            ring_offsets,
-            polygon_offsets,
-        ))
+        let value = MultiPolygonSerde::<Vec<T>>::deserialize(deserializer)?;
+        from_topology(value.coords, &value.topology)
     }
 }
 
 #[cfg(feature = "serde")]
-fn serialize_multi_polygon<T, M, S>(multi_polygon: &M, serializer: S) -> Result<S::Ok, S::Error>
+#[derive(serde::Deserialize)]
+struct MultiPolygonSerde<C> {
+    coords: C,
+    topology: Vec<u32>,
+}
+
+#[cfg(feature = "serde")]
+fn serialize_multi_polygon<T, M, S>(
+    multi_polygon: &M,
+    coords: &(impl serde::Serialize + ?Sized),
+    serializer: S,
+) -> Result<S::Ok, S::Error>
 where
-    T: Coord + serde::Serialize,
+    T: Coord,
     M: MultiPolygonRef<T> + ?Sized,
     S: serde::Serializer,
 {
     use serde::ser::SerializeStruct;
 
     let mut s = serializer.serialize_struct("MultiPolygon", 2)?;
-    s.serialize_field("coords", multi_polygon.coords())?;
+    s.serialize_field("coords", coords)?;
     s.serialize_field(
         "topology",
         &MultiPolygonTopology {
@@ -319,41 +321,24 @@ where
 }
 
 #[cfg(feature = "serde")]
-fn offsets_from_topology<E: serde::de::Error>(
+fn from_topology<T: Coord, E: serde::de::Error>(
+    coords: Vec<T>,
     topology: &[u32],
-    coord_len: usize,
-) -> Result<(Vec<u32>, Vec<u32>), E> {
-    if topology.is_empty() {
-        return Err(E::custom("topology must contain polygon count"));
-    }
-
-    let polygon_count = topology[0] as usize;
-    if topology.len() < 1 + polygon_count {
-        return Err(E::custom("topology is shorter than polygon ring counts"));
-    }
-
-    let ring_counts = &topology[1..1 + polygon_count];
-    let total_rings = checked_sum::<E>(ring_counts, "polygon ring counts")? as usize;
-    if topology.len() != 1 + polygon_count + total_rings {
-        return Err(E::custom("topology length does not match ring counts"));
-    }
-
-    let ring_lengths = &topology[1 + polygon_count..];
-    let ring_offsets = offsets_from_lengths::<E>(ring_lengths, coord_len, "ring lengths")?;
+) -> Result<MultiPolygon<T>, E> {
+    let (&polygon_count, lengths) = topology
+        .split_first()
+        .ok_or_else(|| E::custom("topology must contain polygon count"))?;
+    let (ring_counts, ring_lengths) = lengths
+        .split_at_checked(polygon_count as usize)
+        .ok_or_else(|| E::custom("topology is shorter than polygon ring counts"))?;
     let polygon_offsets =
-        offsets_from_lengths::<E>(ring_counts, total_rings, "polygon ring counts")?;
-    Ok((ring_offsets, polygon_offsets))
-}
-
-#[cfg(feature = "serde")]
-fn checked_sum<E: serde::de::Error>(values: &[u32], name: &str) -> Result<u32, E> {
-    let mut acc = 0_u32;
-    for &value in values {
-        acc = acc
-            .checked_add(value)
-            .ok_or_else(|| E::custom(format_args!("{name} overflow")))?;
-    }
-    Ok(acc)
+        offsets_from_lengths::<E>(ring_counts, ring_lengths.len(), "polygon ring counts")?;
+    let ring_offsets = offsets_from_lengths::<E>(ring_lengths, coords.len(), "ring lengths")?;
+    Ok(MultiPolygon::from_raw_unchecked(
+        coords,
+        ring_offsets,
+        polygon_offsets,
+    ))
 }
 
 impl<'a, T: Coord> MultiPolygonView<'a, T> {

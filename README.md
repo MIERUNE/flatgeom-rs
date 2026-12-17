@@ -64,6 +64,11 @@ assert_eq!(output.coords(), &coords);
 For `no_std` with `alloc`, set `default-features = false`. `serde` works in
 `no_std`, but `geozero` and `geo-traits` require `std`.
 
+With `serde-bytes`, add `#[serde(with = "flatgeom::multi_polygon_bytes")]` to a
+`MultiPolygon<[f64; N]>` field to write its coordinates as one little-endian
+byte string in binary formats. Use the same annotation when reading the data.
+Human-readable formats and unannotated fields keep their usual representation.
+
 The `geo-types` feature enables `geo-traits` and its `to_geo` conversions.
 To import traits such as `geo_traits::to_geo::ToGeoPoint`, add
 `geo-traits = "0.3"` to your own `Cargo.toml`.
