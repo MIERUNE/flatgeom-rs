@@ -52,13 +52,21 @@ pub trait MultiLineStringRef<T: Coord> {
     fn coord_buffer(&self) -> &[T];
     fn line_offsets(&self) -> &[u32];
 
+    /// Range of the selected coordinates in `coord_buffer()`, in vertex units.
+    fn coord_range(&self) -> Range<usize> {
+        super::offsets::coord_range(self.line_offsets())
+    }
+
+    /// One range into `coord_buffer()` per line, including empty lines.
+    fn line_ranges(
+        &self,
+    ) -> impl DoubleEndedIterator<Item = Range<usize>> + ExactSizeIterator + Clone + '_ {
+        super::offsets::ranges(self.line_offsets())
+    }
+
     /// Coordinate slice covered by the selected offsets.
     fn coords(&self) -> &[T] {
-        let offsets = self.line_offsets();
-        match (offsets.first(), offsets.last()) {
-            (Some(&start), Some(&end)) => &self.coord_buffer()[start as usize..end as usize],
-            _ => &[],
-        }
+        &self.coord_buffer()[self.coord_range()]
     }
     /// Borrows each line as a slice, including empty lines.
     fn iter_paths<'a>(&'a self) -> impl ExactSizeIterator<Item = &'a [T]> + 'a
@@ -66,9 +74,7 @@ pub trait MultiLineStringRef<T: Coord> {
         T: 'a,
     {
         let coords = self.coord_buffer();
-        self.line_offsets()
-            .windows(2)
-            .map(move |pair| &coords[pair[0] as usize..pair[1] as usize])
+        self.line_ranges().map(move |range| &coords[range])
     }
 
     /// Transforms only this view's coordinates, reusing both output buffers.

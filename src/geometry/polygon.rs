@@ -1,5 +1,6 @@
 use crate::Coord2d;
 use alloc::vec::Vec;
+use core::ops::Range;
 
 use super::{
     Coord, OffsetError,
@@ -101,10 +102,8 @@ pub type PolygonView3<'a, C = f64> = PolygonView<'a, [C; 3]>;
 
 /// Read-only abstraction over [`Polygon`] and [`PolygonView`].
 ///
-/// Default impls assume `coords` and `ring_offsets` are mutually consistent —
-/// i.e. `coords[ring_offsets[i]..ring_offsets[i + 1]]` yields ring `i`. This
-/// holds whether `ring_offsets` are zero-based (owned `Polygon`) or absolute
-/// into a parent buffer (`PolygonView` from `MultiPolygon`).
+/// Ring offsets index `coord_buffer()`. For a polygon borrowed from a
+/// `MultiPolygon`, the first offset may be nonzero.
 pub trait PolygonRef<T: Coord> {
     super::bounds::bounds_methods!(self, self.coords());
 
@@ -125,14 +124,21 @@ pub trait PolygonRef<T: Coord> {
     fn is_empty(&self) -> bool {
         self.len() == 0
     }
-    /// Returns only this polygon's coordinates (sliced from the underlying buffer).
+    /// Range of this polygon in `coord_buffer()`, in vertex units.
+    fn coord_range(&self) -> Range<usize> {
+        super::offsets::coord_range(self.ring_offsets())
+    }
+
+    /// Ranges into `coord_buffer()` for the exterior and each hole, including empty rings.
+    fn ring_ranges(
+        &self,
+    ) -> impl DoubleEndedIterator<Item = Range<usize>> + ExactSizeIterator + Clone + '_ {
+        super::offsets::ranges(self.ring_offsets())
+    }
+
     /// Coordinate slice covered by the selected offsets.
     fn coords(&self) -> &[T] {
-        let r = self.ring_offsets();
-        match (r.first(), r.last()) {
-            (Some(&s), Some(&e)) => &self.coord_buffer()[s as usize..e as usize],
-            _ => &[],
-        }
+        &self.coord_buffer()[self.coord_range()]
     }
     /// Returns ring vertex counts, derived as deltas of consecutive ring offsets.
     fn ring_lengths(&self) -> impl Clone + ExactSizeIterator<Item = u32> + '_ {
@@ -152,19 +158,15 @@ pub trait PolygonRef<T: Coord> {
     where
         T: 'a,
     {
-        let r = self.ring_offsets();
-        let coords = self.coord_buffer();
-        let len = self.len();
-        (1..len).map(move |i| LineStringView::from_raw(&coords[r[i] as usize..r[i + 1] as usize]))
+        self.rings().skip(1)
     }
     fn rings<'a>(&'a self) -> impl Iterator<Item = LineStringView<'a, T>> + 'a
     where
         T: 'a,
     {
-        let r = self.ring_offsets();
         let coords = self.coord_buffer();
-        let len = self.len();
-        (0..len).map(move |i| LineStringView::from_raw(&coords[r[i] as usize..r[i + 1] as usize]))
+        self.ring_ranges()
+            .map(move |range| LineStringView::from_raw(&coords[range]))
     }
     fn ring(&self, index: usize) -> Option<LineStringView<'_, T>> {
         let r = self.ring_offsets();

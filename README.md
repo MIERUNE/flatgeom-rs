@@ -21,6 +21,7 @@ let lines = MultiLineStringView::try_from_raw(&coords, &[0, 2, 5]).unwrap();
 
 let second = lines.slice(1..2).unwrap();
 assert_eq!(second.line_offsets(), &[2, 5]);
+assert_eq!(second.coord_range(), 2..5);
 assert_eq!(second.coord_buffer(), &coords);
 assert_eq!(second.coords(), &coords[2..5]);
 

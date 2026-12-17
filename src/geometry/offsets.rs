@@ -2,6 +2,7 @@
 //! (`Polygon`, `MultiLineString`, `MultiPolygon`).
 
 use alloc::vec::Vec;
+use core::ops::Range;
 
 /// Invalid boundaries in a raw coordinate or geometry buffer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -34,6 +35,22 @@ pub(super) fn offsets_with_capacity(parts: usize) -> Vec<u32> {
     let mut offsets = Vec::with_capacity(parts.checked_add(1).expect("offset capacity overflow"));
     offsets.push(0);
     offsets
+}
+
+// A single offset is an empty view at that position in the parent.
+pub(super) fn coord_range(offsets: &[u32]) -> Range<usize> {
+    match (offsets.first(), offsets.last()) {
+        (Some(&start), Some(&end)) => start as usize..end as usize,
+        _ => 0..0,
+    }
+}
+
+pub(super) fn ranges(
+    offsets: &[u32],
+) -> impl DoubleEndedIterator<Item = Range<usize>> + ExactSizeIterator + Clone + '_ {
+    offsets
+        .windows(2)
+        .map(|pair| pair[0] as usize..pair[1] as usize)
 }
 
 // A view may select a range inside a larger buffer using absolute offsets.

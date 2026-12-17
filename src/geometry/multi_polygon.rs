@@ -55,6 +55,15 @@ impl<T: Coord> PartialEq for MultiPolygonView<'_, T> {
 pub type MultiPolygonView2<'a, C = f64> = MultiPolygonView<'a, [C; 2]>;
 pub type MultiPolygonView3<'a, C = f64> = MultiPolygonView<'a, [C; 3]>;
 
+fn selected_ring_offsets<'a>(rings: &'a [u32], polygons: &[u32]) -> &'a [u32] {
+    match (polygons.first(), polygons.last()) {
+        (Some(&first), Some(&last)) => rings
+            .get(first as usize..=last as usize)
+            .unwrap_or_default(),
+        _ => &[],
+    }
+}
+
 /// Read-only abstraction over [`MultiPolygon`] and [`MultiPolygonView`].
 pub trait MultiPolygonRef<T: Coord> {
     super::bounds::bounds_methods!(self, self.coords());
@@ -73,25 +82,32 @@ pub trait MultiPolygonRef<T: Coord> {
 
     /// Full parent buffer, indexed by absolute offsets. Use `coords()` for just this geometry.
     fn coord_buffer(&self) -> &[T];
+    /// All ring offsets in the parent. Use `ring_ranges()` for the selected rings.
     fn ring_offsets(&self) -> &[u32];
     fn polygon_offsets(&self) -> &[u32];
 
+    /// Range of the selected polygons in `coord_buffer()`, in vertex units.
+    fn coord_range(&self) -> Range<usize> {
+        super::offsets::coord_range(selected_ring_offsets(
+            self.ring_offsets(),
+            self.polygon_offsets(),
+        ))
+    }
+
+    /// Ranges into `coord_buffer()` for all rings of the selected polygons, in order.
+    /// An empty ring yields an empty range. An empty polygon yields no ranges.
+    fn ring_ranges(
+        &self,
+    ) -> impl DoubleEndedIterator<Item = Range<usize>> + ExactSizeIterator + Clone + '_ {
+        super::offsets::ranges(selected_ring_offsets(
+            self.ring_offsets(),
+            self.polygon_offsets(),
+        ))
+    }
+
     /// Coordinate slice covered by the selected offsets.
     fn coords(&self) -> &[T] {
-        let polygon_offsets = self.polygon_offsets();
-        let ring_offsets = self.ring_offsets();
-        let Some(&polygon_start) = polygon_offsets.first() else {
-            return &[];
-        };
-        let Some(&polygon_end) = polygon_offsets.last() else {
-            return &[];
-        };
-        let start = ring_offsets
-            .get(polygon_start as usize)
-            .copied()
-            .unwrap_or(0);
-        let end = ring_offsets.get(polygon_end as usize).copied().unwrap_or(0);
-        &self.coord_buffer()[start as usize..end as usize]
+        &self.coord_buffer()[self.coord_range()]
     }
     /// Returns per-polygon ring counts, derived as deltas of consecutive polygon offsets.
     fn polygon_ring_counts(&self) -> impl Clone + ExactSizeIterator<Item = u32> + '_ {
@@ -101,16 +117,9 @@ pub trait MultiPolygonRef<T: Coord> {
     }
     /// Returns ring vertex counts for this multipolygon, derived as deltas of ring offsets.
     fn ring_lengths(&self) -> impl Clone + ExactSizeIterator<Item = u32> + '_ {
-        let empty = &[];
-        let polygon_offsets = self.polygon_offsets();
-        let ring_offsets = self.ring_offsets();
-        let offsets = match (polygon_offsets.first(), polygon_offsets.last()) {
-            (Some(&start), Some(&end)) => ring_offsets
-                .get(start as usize..=end as usize)
-                .unwrap_or(empty),
-            _ => empty,
-        };
-        offsets.windows(2).map(|window| window[1] - window[0])
+        selected_ring_offsets(self.ring_offsets(), self.polygon_offsets())
+            .windows(2)
+            .map(|window| window[1] - window[0])
     }
     fn len(&self) -> usize {
         self.polygon_offsets().len().saturating_sub(1)
