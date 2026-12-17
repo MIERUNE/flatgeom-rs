@@ -2,12 +2,16 @@
 name = "flatgeom"
 version = "0.2.0"
 edition = "2024"
+rust-version = "1.88"
 description = "Geospatial geometry primitives represented as flat arrays with offsets"
 repository = "https://github.com/MIERUNE/flatgeom-rs"
 authors = ["Taku Fukada <naninunenor@gmail.com>", "MIERUNE Inc. <info@mierune.co.jp>"]
 license = "MIT"
 categories = ["graphics", "science", "no-std"]
 exclude = ["/docs/**"]
+
+[package.metadata.docs.rs]
+all-features = true
 
 [features]
 default = ["geozero"]
