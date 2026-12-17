@@ -84,6 +84,27 @@ fn reserve_is_additional_and_edits_preserve_part_boundaries() {
 }
 
 #[test]
+fn closure_uses_all_components_and_agrees_with_iteration() {
+    let a = [1, 2, 3];
+    let b = [1, 2, 4];
+    let mut line = LineString::new();
+    assert!(line.is_closed());
+    assert_eq!(line.iter_closed().len(), 0);
+    line.push(a);
+    assert!(line.is_closed());
+    line.push(b);
+    assert!(!line.is_closed());
+    assert!(line.iter_closed().eq([a, b, a]));
+    line.push(a);
+    assert!(line.is_closed());
+    assert!(line.iter_closed().eq([a, b, a]));
+
+    let polygon = Polygon::from_raw(vec![a, b, a, a, b], vec![0, 3, 5, 5]);
+    let closed: Vec<_> = polygon.rings().map(|r| r.is_closed()).collect();
+    assert_eq!(closed, [true, false, true]);
+}
+
+#[test]
 fn owned_offsets_cover_the_entire_buffer() {
     let coords = [[0, 1], [2, 3]];
     for bad in [vec![], vec![1, 2], vec![0, 1], vec![0, 3], vec![0, 2, 1, 2]] {

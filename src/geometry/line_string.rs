@@ -37,6 +37,10 @@ where
 pub type LineStringView2<'a, C = f64> = LineStringView<'a, [C; 2]>;
 pub type LineStringView3<'a, C = f64> = LineStringView<'a, [C; 3]>;
 
+fn is_closed<T: Coord>(coords: &[T]) -> bool {
+    coords.first() == coords.last()
+}
+
 /// Read-only abstraction over [`LineString`] and [`LineStringView`].
 pub trait LineStringRef<T: Coord> {
     /// Replace the output with transformed coordinates, reusing its buffers.
@@ -53,6 +57,11 @@ pub trait LineStringRef<T: Coord> {
     fn is_empty(&self) -> bool {
         self.coords().is_empty()
     }
+    /// Returns true if the line is empty or its first and last coordinates
+    /// compare equal. The comparison includes all coordinate components.
+    fn is_closed(&self) -> bool {
+        is_closed(self.coords())
+    }
     fn iter<'a>(&'a self) -> impl Iterator<Item = T> + 'a
     where
         T: 'a,
@@ -68,7 +77,7 @@ pub trait LineStringRef<T: Coord> {
         Iter {
             slice,
             pos: 0,
-            close: slice.first() != slice.last(),
+            close: !is_closed(slice),
         }
     }
     /// Returns true if this ring is counter-clockwise.
@@ -216,7 +225,7 @@ impl<T: Coord> LineString<T> {
     pub fn reverse_ring(&mut self) {
         let len = self.coords.len();
         if len > 1 {
-            let end = len - usize::from(self.coords.first() == self.coords.last());
+            let end = len - usize::from(self.is_closed());
             self.coords[1..end].reverse();
         }
     }
