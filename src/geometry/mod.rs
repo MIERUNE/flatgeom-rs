@@ -1,4 +1,5 @@
 mod bounds;
+mod compact_paths;
 #[allow(clippy::module_inception)]
 mod geometry;
 mod geometry_collection;
@@ -10,6 +11,7 @@ mod offsets;
 mod point;
 mod polygon;
 
+pub use compact_paths::{CompactPaths, CompactPathsBuilder, CompactPathsView};
 pub use geometry::{Geometry, Geometry2, Geometry3};
 pub use geometry_collection::{
     GeometryCollection, GeometryCollection2, GeometryCollection3, GeometryCollectionRef,

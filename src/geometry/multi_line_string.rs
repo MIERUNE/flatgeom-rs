@@ -287,19 +287,7 @@ impl<'a, T: Coord> MultiLineStringView<'a, T> {
         coords: &'a [T],
         offsets: &'a [u32],
     ) -> Result<impl ExactSizeIterator<Item = &'a [T]> + 'a, OffsetError> {
-        let count = if offsets.is_empty() {
-            usize::from(!coords.is_empty())
-        } else {
-            validate_offsets(coords.len(), offsets, "line_offsets")?;
-            offsets.len() - 1
-        };
-        Ok((0..count).map(move |i| {
-            if offsets.is_empty() {
-                coords
-            } else {
-                &coords[offsets[i] as usize..offsets[i + 1] as usize]
-            }
-        }))
+        Ok(super::CompactPathsView::try_from_raw(coords, offsets)?.iter())
     }
 
     #[deprecated(since = "0.2.0", note = "renamed to `try_iter_compact_paths`")]
