@@ -115,6 +115,29 @@ assert_eq!(output.coords(), &coords);
 
 `try_push` copies the ring as stored, including the repeated vertex at the end.
 
+## Triangulating a wall
+
+This example uses `earcut = "0.4.5"`. For a wall parallel to the XZ plane,
+pass X and Z to the triangulator and keep the original XYZ vertices.
+The hole starts and triangle indices both refer to positions in `wall.coords()`.
+
+```rust
+use earcut::Earcut;
+use flatgeom::{Polygon3, PolygonRef};
+
+let mut wall = Polygon3::<f64>::new();
+wall.push_ring([[0., 5., 0.], [4., 5., 0.], [4., 5., 3.], [0., 5., 3.]]);
+wall.push_ring([[1., 5., 1.], [1., 5., 2.], [3., 5., 2.], [3., 5., 1.]]);
+
+let holes: Vec<u32> = wall.hole_indices().collect();
+let mut triangles = Vec::new();
+let xz = wall.coords().iter().map(|&[x, _, z]| [x, z]);
+Earcut::new().earcut(xz, &holes, &mut triangles);
+
+assert_eq!(holes, [4]);
+assert_eq!(triangles.len(), 8 * 3);
+```
+
 ## Cargo features
 
 `geozero` is enabled by default. `geo-traits` and `serde` are opt-in features.

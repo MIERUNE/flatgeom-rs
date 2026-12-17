@@ -22,6 +22,7 @@ geozero = { version = "0.15", default-features = false, optional = true }
 serde = { version = "1.0.203", default-features = false, features = ["derive", "alloc"], optional = true }
 
 [dev-dependencies]
+earcut = "0.4.5"
 geo-types = { version = "0.7", features = ["serde"] }
 geojson = "1"
 indexmap = "2.14"
