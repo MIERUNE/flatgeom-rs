@@ -2,8 +2,8 @@ use alloc::vec::Vec;
 use core::ops::Range;
 
 use super::{
-    Coord, OffsetError,
-    line_string::LineStringView,
+    Coord, Coord2d, MultiPolygonView, OffsetError,
+    line_string::{LineStringRef, LineStringView},
     offsets::{offsets_with_capacity, rebase_offsets, validate_offsets, validate_view},
 };
 
@@ -75,6 +75,46 @@ pub trait MultiLineStringRef<T: Coord> {
     {
         let coords = self.coord_buffer();
         self.line_ranges().map(move |range| &coords[range])
+    }
+
+    /// Groups consecutive 2D rings into polygons. The first ring sets the
+    /// exterior winding. Each ring with that winding starts another polygon,
+    /// and opposite-winding rings are holes in the preceding polygon.
+    ///
+    /// Reuses `polygon_offsets` and borrows the original coordinates and line
+    /// offsets. The input must already be in exterior-then-holes order.
+    /// This checks winding only, with no containment test or reordering.
+    ///
+    /// Returns `None` and clears `polygon_offsets` if any signed area is zero
+    /// or non-finite, or the ring count exceeds `u32::MAX`. An empty input
+    /// produces an empty view with one boundary at zero.
+    fn group_rings_by_winding<'a>(
+        &'a self,
+        polygon_offsets: &'a mut Vec<u32>,
+    ) -> Option<MultiPolygonView<'a, T>>
+    where
+        T: Coord2d,
+    {
+        polygon_offsets.clear();
+        let count = u32::try_from(self.len()).ok()?;
+        let mut exterior = None;
+        for (i, ring) in self.iter().enumerate() {
+            let area = ring.signed_ring_area();
+            if area == 0.0 || !area.is_finite() {
+                polygon_offsets.clear();
+                return None;
+            }
+            let ccw = area > 0.0;
+            if *exterior.get_or_insert(ccw) == ccw {
+                polygon_offsets.push(i as u32);
+            }
+        }
+        polygon_offsets.push(count);
+        Some(MultiPolygonView::from_raw_unchecked(
+            self.coord_buffer(),
+            self.line_offsets(),
+            polygon_offsets,
+        ))
     }
 
     /// Transforms only this view's coordinates, reusing both output buffers.

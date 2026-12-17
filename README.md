@@ -35,6 +35,38 @@ assert_eq!(output.coords(), &[[10, 10], [12, 12], [14, 14]]);
 writes just the selected line to `output`, reusing its buffers. The offsets
 in `output` start at zero.
 
+## Reading rings from a tile
+
+`CompactPaths` takes ownership of a decoder's boxed coordinates and offsets.
+It checks the offsets once. A single nonempty path can omit the offsets.
+Use `CompactPathsView` to borrow the slices or `CompactPathsBuilder` to build
+paths incrementally.
+
+```rust
+use flatgeom::{CompactPaths, MultiLineStringRef, MultiPolygonRef, PolygonRef};
+
+let points = Box::new([
+    [0, 0], [8, 0], [0, 8],    // exterior
+    [1, 1], [1, 2], [2, 1],    // hole
+    [10, 0], [12, 0], [10, 2], // next exterior
+]);
+let paths = CompactPaths::try_from_raw(points, Box::new([0, 3, 6, 9])).unwrap();
+let mut single = [0; 2]; // space for a missing pair of offsets
+let rings = paths.as_view().try_as_multi_line_string(&mut single).unwrap();
+let mut groups = Vec::new();
+let polygons = rings.group_rings_by_winding(&mut groups).unwrap();
+
+assert_eq!(polygons.polygon_offsets(), &[0, 2, 3]);
+let first = polygons.get(0).unwrap();
+assert_eq!(first.ring_ranges().collect::<Vec<_>>(), [0..3, 3..6]);
+assert_eq!(polygons.get(1).unwrap().coord_range(), 6..9);
+```
+
+Each exterior must precede its holes. The first ring sets the exterior
+winding. A zero or non-finite signed area makes grouping return `None`.
+`coord_range()`, `line_ranges()` and `ring_ranges()` index the original
+coordinate buffer, even after slicing.
+
 ## Looking up indexed vertices
 
 `bounds_by` can compute the bounds of a polygon stored as vertex indices
