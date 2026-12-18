@@ -96,7 +96,7 @@ where
     I: IntoIterator<Item = T>,
 {
     let head = coords.len();
-    coords.extend(iter);
+    extend_guarded(coords, iter);
     let tail = coords.len();
     if tail > head + 2 && coords[head..head + 1] == coords[tail - 1..] {
         coords.truncate(tail - 1);

@@ -437,7 +437,7 @@ impl<T: Coord> MultiLineString<T> {
     /// Panics if the coordinate offset would exceed `u32::MAX`.
     pub fn push_line_string<I: IntoIterator<Item = T>>(&mut self, iter: I) {
         let head = self.coords.len();
-        self.coords.extend(iter);
+        super::offsets::extend_guarded(&mut self.coords, iter);
         super::offsets::finish_part(&mut self.coords, &mut self.line_offsets, head);
     }
 

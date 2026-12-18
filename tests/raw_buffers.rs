@@ -363,3 +363,50 @@ fn compact_path_boundaries() {
         0
     );
 }
+
+#[test]
+fn failed_push_rolls_back_unindexed_coordinates() {
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+
+    fn broken() -> impl Iterator<Item = i32> {
+        (8..11).inspect(|&x| assert_ne!(x, 9))
+    }
+
+    fn interrupted(f: impl FnOnce()) {
+        assert!(catch_unwind(AssertUnwindSafe(f)).is_err());
+    }
+
+    let mut lines = MultiLineString::new();
+    lines.push_line_string([1, 2]);
+    interrupted(|| lines.push_line_string(broken()));
+    assert_eq!(lines.coord_buffer(), [1, 2]);
+    assert_eq!(lines.line_offsets(), [0, 2]);
+    lines.push_line_string([3, 4]);
+    assert_eq!(lines.iter_paths().nth(1), Some(&[3, 4][..]));
+
+    let mut polygon = Polygon::new();
+    polygon.push_ring([1, 2]);
+    interrupted(|| polygon.push_ring(broken()));
+    assert_eq!(polygon.coord_buffer(), [1, 2]);
+    assert_eq!(polygon.ring_offsets(), [0, 2]);
+    polygon.push_ring([3, 4]);
+    assert_eq!(polygon.coord_buffer(), [1, 2, 3, 4]);
+    assert_eq!(polygon.ring_offsets(), [0, 2, 4]);
+
+    for interior in [true, false] {
+        let mut multi = MultiPolygon::new();
+        multi.push_exterior([1, 2]);
+        interrupted(|| {
+            if interior {
+                multi.push_interior(broken())
+            } else {
+                multi.push_exterior(broken())
+            }
+        });
+        assert_eq!(multi.coord_buffer(), [1, 2]);
+        assert_eq!(multi.ring_offsets(), [0, 2]);
+        assert_eq!(multi.polygon_offsets(), [0, 1]);
+        multi.push_exterior([3, 4]);
+        assert_eq!(multi.get(1).unwrap().coords(), [3, 4]);
+    }
+}
