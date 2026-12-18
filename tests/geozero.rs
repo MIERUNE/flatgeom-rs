@@ -455,3 +455,30 @@ fn point_roundtrip() {
         _ => panic!("Point expected"),
     }
 }
+
+#[test]
+fn to_flatgeom_rejects_dimensions_below_two() {
+    let point = Point2::new([1., 2.]);
+    assert!(ToFlatgeom::<0>::to_flatgeom(&point).is_err());
+    assert!(ToFlatgeom::<1>::to_flatgeom(&point).is_err());
+}
+
+#[test]
+fn geozero_output_rejects_dimensions_below_two() {
+    use flatgeom::Point;
+    use geozero::ToWkt;
+
+    assert!(Point::new([0.; 0]).to_wkt().is_err());
+    assert!(Point::new([1.]).to_wkt().is_err());
+}
+
+#[test]
+fn round_trip_zeroes_components_beyond_xyzm() {
+    use flatgeom::{Geometry, Point};
+
+    let point = Point::new([1., 2., 3., 4., 5.]);
+    let Geometry::<[f64; 5]>::Point(result) = point.to_flatgeom().unwrap() else {
+        panic!("expected Point");
+    };
+    assert_eq!(result.coord(), &[1., 2., 3., 4., 0.]);
+}

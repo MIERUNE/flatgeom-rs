@@ -16,16 +16,14 @@ pub struct FlatgeomWriter<const D: usize> {
 }
 
 impl<const D: usize> FlatgeomWriter<D> {
-    pub fn new() -> Self {
-        if D < 2 {
-            panic!("Dimension must be at least 2")
-        }
-        Self {
+    pub fn new() -> Result<Self> {
+        super::check_dimension::<D>()?;
+        Ok(Self {
             geoms: Vec::with_capacity(1),
             collections: Vec::with_capacity(1),
             current: None,
             coords: Vec::new(),
-        }
+        })
     }
 
     pub fn into_geometry(mut self) -> Option<Geometry<[f64; D]>> {
@@ -37,15 +35,7 @@ impl<const D: usize> FlatgeomWriter<D> {
             ))),
         }
     }
-}
 
-impl<const D: usize> Default for FlatgeomWriter<D> {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl<const D: usize> FlatgeomWriter<D> {
     fn start_geometry(&mut self, geom: Geometry<[f64; D]>) {
         match geom {
             Geometry::GeometryCollection(gc) => {

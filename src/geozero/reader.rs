@@ -14,6 +14,7 @@ macro_rules! impl_geozero {
             }
 
             fn process_geom<P: GeomProcessor>(&self, processor: &mut P) -> Result<()> {
+                super::check_dimension::<D>()?;
                 $process(self, processor, 0)
             }
         }
